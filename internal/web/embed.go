@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-//go:embed dist/*
+//go:embed all:dist
 var distFS embed.FS
 
 func init() {
@@ -77,6 +77,15 @@ func hasPathTraversal(r *http.Request) bool {
 	return false
 }
 
+func isHiddenPath(cleanPath string) bool {
+	for _, seg := range strings.Split(cleanPath, "/") {
+		if strings.HasPrefix(seg, ".") {
+			return true
+		}
+	}
+	return false
+}
+
 // DistHandler returns an http.Handler that serves embedded static assets from dist/
 // with SPA fallback to index.html for client-side routing.
 func DistHandler() http.Handler {
@@ -116,6 +125,12 @@ func NewStaticHandler(sub fs.FS) http.Handler {
 		cleanPath := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if cleanPath == "" || cleanPath == "." {
 			cleanPath = "index.html"
+		}
+
+		// Never expose hidden dotfiles (such as the .gitkeep placeholder embedded via go:embed all:dist)
+		if isHiddenPath(cleanPath) {
+			http.NotFound(w, r)
+			return
 		}
 
 		// Direct request for index.html

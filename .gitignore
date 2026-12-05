@@ -7,11 +7,26 @@ replays
 *.db-wal
 *.db-journal
 
-# Binaries and build artifacts
+# Go binaries, test binaries, and coverage/profile outputs
 *.exe
 *.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
 /rl-sync
+cmd/rl-sync/rl-sync
+
+# Frontend dependencies, caches, coverage, and build outputs
+/node_modules/
 /dist/
 web/dist/
-!internal/web/dist/
-!internal/web/dist/**
+web/coverage/
+web/public/viewer-sdk/
+**/.vite/
+*.tsbuildinfo
+
+# Generated Vite/SDK bundle embedded by Go (keep tracked .gitkeep so go:embed all:dist compiles pre-build)
+internal/web/dist/*
+!internal/web/dist/.gitkeep
