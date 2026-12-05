@@ -1,4 +1,7 @@
-node_modules
-dist
-.cache
+node_modules/
+dist/
+.cache/
+.vite/
+coverage/
+*.tsbuildinfo
 public/viewer-sdk/

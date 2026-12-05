@@ -13,8 +13,37 @@ import (
 	"github.com/dank/rl-api-utils/internal/web"
 )
 
+// testDistFS returns the embedded dist filesystem when the frontend has been built
+// (index.html present), or a representative in-memory fstest.MapFS on an unbuilt
+// tree containing only the tracked .gitkeep placeholder.
+func testDistFS(t *testing.T) (fs.FS, bool) {
+	t.Helper()
+	subFS, err := web.DistFS()
+	if err != nil {
+		t.Fatalf("failed to get DistFS: %v", err)
+	}
+	if _, err := fs.Stat(subFS, "index.html"); err == nil {
+		return subFS, true
+	}
+	return fstest.MapFS{
+		".gitkeep":              &fstest.MapFile{Data: nil},
+		"index.html":            &fstest.MapFile{Data: []byte("<!doctype html><html><body><div id=\"root\"></div></body></html>")},
+		"assets/index-test.js":  &fstest.MapFile{Data: []byte("console.log('ok');")},
+		"assets/index-test.css": &fstest.MapFile{Data: []byte("body{margin:0}")},
+	}, false
+}
+
+func testDistHandler(t *testing.T) http.Handler {
+	t.Helper()
+	subFS, built := testDistFS(t)
+	if built {
+		return web.DistHandler()
+	}
+	return web.NewStaticHandler(subFS)
+}
+
 func TestDistHandler_Root(t *testing.T) {
-	handler := web.DistHandler()
+	handler := testDistHandler(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	rec := httptest.NewRecorder()
@@ -50,7 +79,7 @@ func TestDistHandler_Root(t *testing.T) {
 }
 
 func TestDistHandler_IndexHTML(t *testing.T) {
-	handler := web.DistHandler()
+	handler := testDistHandler(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/index.html", nil)
 	rec := httptest.NewRecorder()
@@ -76,7 +105,7 @@ func TestDistHandler_IndexHTML(t *testing.T) {
 }
 
 func TestDistHandler_SPAFallbackRoutes(t *testing.T) {
-	handler := web.DistHandler()
+	handler := testDistHandler(t)
 
 	routes := []struct {
 		name string
@@ -124,12 +153,13 @@ func TestDistHandler_SPAFallbackRoutes(t *testing.T) {
 }
 
 func TestDistHandler_AssetFiles(t *testing.T) {
-	handler := web.DistHandler()
-
-	// Locate asset files dynamically from the embedded filesystem
-	subFS, err := web.DistFS()
-	if err != nil {
-		t.Fatalf("failed to get DistFS: %v", err)
+	// Locate asset files dynamically from the embedded filesystem (or fixture on an unbuilt tree)
+	subFS, built := testDistFS(t)
+	var handler http.Handler
+	if built {
+		handler = web.DistHandler()
+	} else {
+		handler = web.NewStaticHandler(subFS)
 	}
 
 	entries, err := fs.ReadDir(subFS, "assets")
@@ -250,7 +280,7 @@ func TestDistHandler_MethodNotAllowed(t *testing.T) {
 }
 
 func TestDistHandler_HEAD(t *testing.T) {
-	handler := web.DistHandler()
+	handler := testDistHandler(t)
 
 	t.Run("HEAD /", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodHead, "/", nil)
@@ -427,6 +457,80 @@ func TestViewerSDK_MIMETypesAndStaticServing(t *testing.T) {
 				t.Errorf("unhashed SDK asset %s should not be marked immutable", tc.path)
 			}
 		})
+	}
+}
+
+func TestDistHandler_HiddenFilesNotServed(t *testing.T) {
+	hiddenPaths := []string{
+		"/.gitkeep",
+		"/assets/.gitkeep",
+		"/.hidden/secret.txt",
+		"/.env",
+	}
+
+	// Verify against the real embedded DistHandler (contains .gitkeep via go:embed all:dist)
+	realHandler := web.DistHandler()
+	for _, p := range hiddenPaths {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			t.Run("Real_"+method+"_"+p, func(t *testing.T) {
+				rec := httptest.NewRecorder()
+				realHandler.ServeHTTP(rec, httptest.NewRequest(method, p, nil))
+				res := rec.Result()
+				defer res.Body.Close()
+
+				if res.StatusCode != http.StatusNotFound {
+					t.Errorf("%s %s on DistHandler = %d, want 404", method, p, res.StatusCode)
+				}
+				body, _ := io.ReadAll(res.Body)
+				if strings.Contains(string(body), `<div id="root"></div>`) {
+					t.Errorf("%s %s erroneously fell back to index.html", method, p)
+				}
+			})
+		}
+	}
+
+	// Verify against isolated NewStaticHandler where hidden files explicitly exist in the FS
+	mockDist := fstest.MapFS{
+		".gitkeep":           &fstest.MapFile{Data: []byte("placeholder")},
+		"assets/.gitkeep":    &fstest.MapFile{Data: []byte("placeholder")},
+		".hidden/secret.txt": &fstest.MapFile{Data: []byte("secret")},
+		".env":               &fstest.MapFile{Data: []byte("KEY=val")},
+		"index.html":         &fstest.MapFile{Data: []byte(`<!doctype html><div id="root"></div>`)},
+	}
+	mockHandler := web.NewStaticHandler(mockDist)
+	for _, p := range hiddenPaths {
+		t.Run("Mock_GET_"+p, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			mockHandler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+			res := rec.Result()
+			defer res.Body.Close()
+
+			if res.StatusCode != http.StatusNotFound {
+				t.Errorf("GET %s on NewStaticHandler = %d, want 404", p, res.StatusCode)
+			}
+			body, _ := io.ReadAll(res.Body)
+			if strings.Contains(string(body), "placeholder") || strings.Contains(string(body), "secret") || strings.Contains(string(body), "KEY=val") {
+				t.Errorf("GET %s leaked hidden file contents: %q", p, string(body))
+			}
+		})
+	}
+}
+
+func TestDistFS_AvailablePreAndPostBuild(t *testing.T) {
+	subFS, err := web.DistFS()
+	if err != nil {
+		t.Fatalf("DistFS() failed: %v", err)
+	}
+	if _, err := fs.Stat(subFS, ".gitkeep"); err != nil {
+		t.Errorf("expected tracked .gitkeep placeholder to exist in embedded DistFS: %v", err)
+	}
+	if _, err := fs.Stat(subFS, "index.html"); err != nil {
+		// Unbuilt tree (fresh clone before npm run build): root must fail gracefully with 404.
+		rec := httptest.NewRecorder()
+		web.DistHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		if rec.Result().StatusCode != http.StatusNotFound {
+			t.Errorf("unbuilt DistHandler GET / = %d, want 404", rec.Result().StatusCode)
+		}
 	}
 }
 

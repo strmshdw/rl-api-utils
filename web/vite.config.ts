@@ -1,5 +1,5 @@
 /// <reference types="vitest" />
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import fs from 'fs';
@@ -12,12 +12,24 @@ function readVersion(): string {
   }
 }
 
+function preserveDistGitkeep(outDir: string): Plugin {
+  return {
+    name: 'preserve-dist-gitkeep',
+    apply: 'build',
+    closeBundle() {
+      fs.mkdirSync(outDir, { recursive: true });
+      fs.writeFileSync(path.join(outDir, '.gitkeep'), '');
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const isProd = mode === 'production';
   const appVersion = readVersion();
+  const distOutDir = path.resolve(__dirname, '../internal/web/dist');
 
   return {
-    plugins: [react()],
+    plugins: [react(), preserveDistGitkeep(distOutDir)],
     optimizeDeps: {
       exclude: ['@rl-replay/viewer-sdk'],
     },
@@ -27,7 +39,7 @@ export default defineConfig(({ mode }) => {
       __ENABLE_PREVIEW__: JSON.stringify(!isProd),
     },
     build: {
-      outDir: path.resolve(__dirname, '../internal/web/dist'),
+      outDir: distOutDir,
       emptyOutDir: true,
       chunkSizeWarningLimit: 3500,
       rollupOptions: {
