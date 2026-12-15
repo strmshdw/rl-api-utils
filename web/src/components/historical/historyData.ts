@@ -2,6 +2,7 @@ import { HistoricalMatchRecord, ReplayPlayerStats, SessionMatchDetail } from '..
 import { Outcome, outcomeOf, onlineIdOf } from '../../utils/broadcast';
 import { SAMPLE_HISTORICAL_MATCHES } from '../../utils/sampleData';
 import { BoxScoreRow } from '../common/BoxScore';
+import { playerFivesOf } from '../common/FivesBadges';
 
 export const isLocal = (p: ReplayPlayerStats, ids: ReadonlySet<string>): boolean => {
   if (p.is_bot) return false;
@@ -126,6 +127,7 @@ export function teamRows(
           p.online_id?.toLowerCase() === inspectedOnlineId ||
           p.name?.toLowerCase() === inspectedLower),
     );
+    const fives = playerFivesOf(p);
     return {
       key: `${p.online_id || p.name}-${i}`,
       playerId: p.online_id && p.online_id !== '0' ? p.online_id : p.name,
@@ -140,6 +142,8 @@ export function teamRows(
       saves: p.saves,
       shots: p.shots,
       demos: p.demos,
+      lowFives: fives.lowFives,
+      highFives: fives.highFives,
       mmr: p.mmr,
       rank: p.rank_name || p.rank?.name || p.short_rank || p.rank?.short_rank,
       shortRank: p.short_rank || p.rank?.short_rank,
@@ -248,6 +252,8 @@ export function sessionMatchToHistoricalRecord(match: SessionMatchDetail): Histo
       saves: p.stats?.saves ?? sp?.saves ?? 0,
       shots: p.stats?.shots ?? sp?.shots ?? 0,
       demos: p.stats?.demos ?? sp?.demos ?? 0,
+      low_fives: p.low_fives ?? sp?.low_fives ?? 0,
+      high_fives: p.high_fives ?? sp?.high_fives ?? 0,
       mmr: p.mmr ?? sp?.mmr,
       rank_name: p.rank_name ?? sp?.rank_name,
       short_rank: p.short_rank ?? sp?.short_rank,
@@ -263,7 +269,7 @@ export function sessionMatchToHistoricalRecord(match: SessionMatchDetail): Histo
   return {
     match_guid: match.match_guid,
     record_start_timestamp: Math.floor(new Date(match.ended_at).getTime() / 1000) || 0,
-    map_name: sample?.map_name || '',
+    map_name: match.map_name || sample?.map_name || '',
     playlist: match.playlist_id,
     replay_url: sample?.replay_url || '',
     download_status: sample?.download_status || 'PENDING',
@@ -280,18 +286,26 @@ export function sessionMatchToHistoricalRecord(match: SessionMatchDetail): Histo
     created_at: match.ended_at,
     updated_at: match.ended_at,
     result: match.result,
+    low_fives: match.low_fives ?? sample?.low_fives ?? 0,
+    high_fives: match.high_fives ?? sample?.high_fives ?? 0,
+    fives_parsed: match.fives_parsed ?? sample?.fives_parsed ?? false,
+    fives_events: match.fives_events ?? sample?.fives_events,
     stats: {
       match_guid: match.match_guid,
-      map_name: sample?.map_name || '',
+      map_name: match.map_name || sample?.map_name || '',
       playlist: match.playlist_id,
       blue_score: match.blue_score,
       orange_score: match.orange_score,
       winner_team: match.winner_team,
       duration: match.duration_seconds,
-      overtime: sample?.stats?.overtime ?? match.duration_seconds > 300,
+      overtime: match.overtime ?? sample?.stats?.overtime ?? match.duration_seconds > 300,
       date: match.ended_at,
       ballchasing_id: sample?.ballchasing_id,
       ballchasing_url: sample?.ballchasing_url,
+      low_fives: match.low_fives ?? sample?.low_fives ?? 0,
+      high_fives: match.high_fives ?? sample?.high_fives ?? 0,
+      fives_parsed: match.fives_parsed ?? sample?.fives_parsed ?? false,
+      fives_events: match.fives_events ?? sample?.fives_events,
       players,
     },
   };

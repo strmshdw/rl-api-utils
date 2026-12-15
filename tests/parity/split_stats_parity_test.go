@@ -100,9 +100,11 @@ func TestRoleStatsAccumulator_ParityWithDomainAndTelemetry(t *testing.T) {
 		// Game 1: victory with full telemetry; Game 2: defeat with partial telemetry (no positioning); Game 3: draw with box score only
 		acc.AddMatchOutcome(true, false)
 		acc.AddPlayerBoxAndTelemetry(500, 2, 1, 2, 5, 0, string(b1))
+		acc.AddPlayerFives(2, 1)
 
 		acc.AddMatchOutcome(false, false)
 		acc.AddPlayerBoxAndTelemetry(350, 1, 0, 1, 3, 2, string(b2))
+		acc.AddPlayerFives(1, 0)
 
 		acc.AddMatchOutcome(false, true) // Draw excluded from WinRate denominator
 		acc.AddPlayerBoxAndTelemetry(400, 1, 1, 0, 2, 1, "")
@@ -110,6 +112,9 @@ func TestRoleStatsAccumulator_ParityWithDomainAndTelemetry(t *testing.T) {
 		got := acc.Finalize(0, 0)
 		if got.Games != 3 || got.Wins != 1 || got.Losses != 1 || got.WinRate != 50.0 {
 			t.Fatalf("unexpected game counts/winrate: %+v", got)
+		}
+		if got.TotalLowFives != 3 || got.TotalHighFives != 1 {
+			t.Errorf("fives totals mismatch: LF=%d HF=%d, want 3/1", got.TotalLowFives, got.TotalHighFives)
 		}
 		if got.TotalDemosInflicted != 5 { // 2 fallback from Demo.Inflicted + 2 explicit + 1 explicit
 			t.Errorf("TotalDemosInflicted = %d, want 5", got.TotalDemosInflicted)

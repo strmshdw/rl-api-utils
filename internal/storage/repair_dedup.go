@@ -110,10 +110,12 @@ func (s *SQLiteStore) mergeDuplicatePlayerIDs(ctx context.Context, dupID, canonI
 			query: `
 		UPDATE match_players
 		SET car_name = CASE WHEN match_players.car_name != '' THEN match_players.car_name ELSE COALESCE((SELECT d.car_name FROM match_players d WHERE d.match_guid = match_players.match_guid AND d.player_id = ?), '') END,
-		    stats_json = CASE WHEN match_players.stats_json != '' THEN match_players.stats_json ELSE COALESCE((SELECT d.stats_json FROM match_players d WHERE d.match_guid = match_players.match_guid AND d.player_id = ?), '') END
+		    stats_json = CASE WHEN match_players.stats_json != '' THEN match_players.stats_json ELSE COALESCE((SELECT d.stats_json FROM match_players d WHERE d.match_guid = match_players.match_guid AND d.player_id = ?), '') END,
+		    low_fives = MAX(match_players.low_fives, COALESCE((SELECT d.low_fives FROM match_players d WHERE d.match_guid = match_players.match_guid AND d.player_id = ?), 0)),
+		    high_fives = MAX(match_players.high_fives, COALESCE((SELECT d.high_fives FROM match_players d WHERE d.match_guid = match_players.match_guid AND d.player_id = ?), 0))
 		WHERE player_id = ?;
 	`,
-			args: []any{dupID, dupID, canonID},
+			args: []any{dupID, dupID, dupID, dupID, canonID},
 		},
 		{
 			query: `DELETE FROM match_players WHERE player_id = ? AND EXISTS (SELECT 1 FROM match_players c WHERE c.match_guid = match_players.match_guid AND c.player_id = ?);`,

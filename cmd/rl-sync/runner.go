@@ -9,6 +9,7 @@ import (
 	"github.com/dank/rl-api-utils/internal/ballchasing"
 	"github.com/dank/rl-api-utils/internal/daemon"
 	"github.com/dank/rl-api-utils/internal/psynet"
+	"github.com/dank/rl-api-utils/internal/replayfives"
 	"github.com/dank/rl-api-utils/internal/syncer"
 )
 
@@ -107,6 +108,22 @@ func (r *Runner) Run(ctx context.Context, args []string) int {
 		return runBallchasingHistorySync(ctx, bcClient, store, cfg, logger)
 	}
 
+	var fivesExtractor daemon.ReplayFivesExtractor
+	if ext, extErr := replayfives.NewEmbeddedExtractor(); extErr != nil {
+		if replayfives.IsUnavailable(extErr) {
+			logger.Info("embedded replay WASM unavailable; backend low/high fives auto-extraction disabled")
+		} else {
+			logger.Warn("failed to initialize replay fives extractor", slog.Any("error", extErr))
+		}
+	} else {
+		fivesExtractor = ext
+		defer func() {
+			if closeErr := ext.Close(context.Background()); closeErr != nil {
+				logger.Warn("error closing replay fives extractor", slog.Any("error", closeErr))
+			}
+		}()
+	}
+
 	syncerConfig := syncer.Config{
 		ReplayDir:       cfg.Sync.ReplayDir,
 		DryRun:          cfg.Sync.DryRun,
@@ -114,6 +131,7 @@ func (r *Runner) Run(ctx context.Context, args []string) int {
 		LocalPlayerID:   cfg.PlayerTracking.LocalPlayerID,
 		LocalPlayerName: cfg.PlayerTracking.LocalPlayerName,
 		Logger:          logger,
+		FivesExtractor:  fivesExtractor,
 	}
 	syncerEngine := r.NewSyncer(store, psyClient, downloader, bcClient, syncerConfig)
 
@@ -124,6 +142,9 @@ func (r *Runner) Run(ctx context.Context, args []string) int {
 	defer ptCleanup()
 
 	daemonOpts := []daemon.Option{daemon.WithLogger(logger)}
+	if fivesExtractor != nil {
+		daemonOpts = append(daemonOpts, daemon.WithFivesExtractor(fivesExtractor))
+	}
 	if store != nil {
 		daemonOpts = append(daemonOpts, daemon.WithStateStore(store))
 	}

@@ -151,3 +151,57 @@ type StampingConfig struct {
 	ShowTeammateOffModePeak bool    `json:"show_teammate_off_mode_peak" yaml:"show_teammate_off_mode_peak"`
 	RelationshipMinGames    int     `json:"relationship_min_games" yaml:"relationship_min_games"`
 }
+
+// FivesEvent Timestamped Low Five or High Five celebration event extracted from a replay.
+type FivesEvent struct {
+	Type             string  `json:"type"`
+	TimestampSeconds float64 `json:"timestamp_seconds"`
+	Frame            int     `json:"frame"`
+	PlayerName       string  `json:"player_name"`
+	PlayerID         string  `json:"player_id,omitempty"`
+	Team             int     `json:"team"`
+}
+
+// MatchPlayerFivesInput Per-player Low Five and High Five counts reported for a match.
+type MatchPlayerFivesInput struct {
+	PlayerID   string `json:"player_id,omitempty"`
+	PlayerName string `json:"player_name"`
+	Team       int    `json:"team"`
+	LowFives   int    `json:"low_fives"`
+	HighFives  int    `json:"high_fives"`
+}
+
+// MatchFivesPayload Idempotent payload carrying per-player Low Five/High Five counts and celebration events for a match.
+type MatchFivesPayload struct {
+	Players []MatchPlayerFivesInput `json:"players"`
+	Events  []FivesEvent            `json:"events"`
+}
+
+// PartyTeammateSessionStats Aggregated current-session stats, W-L record, and rank snapshot for a detected party teammate.
+type PartyTeammateSessionStats struct {
+	PlayerID         string                        `json:"player_id"`
+	Platform         string                        `json:"platform"`
+	Name             string                        `json:"name"`
+	IsInCurrentMatch bool                          `json:"is_in_current_match"`
+	GamesTogether    int                           `json:"games_together"`
+	WinsTogether     int                           `json:"wins_together"`
+	LossesTogether   int                           `json:"losses_together"`
+	WinRate          float64                       `json:"win_rate"`
+	Score            int                           `json:"score"`
+	Goals            int                           `json:"goals"`
+	Assists          int                           `json:"assists"`
+	Saves            int                           `json:"saves"`
+	Shots            int                           `json:"shots"`
+	Demos            int                           `json:"demos"`
+	LowFives         int                           `json:"low_fives"`
+	HighFives        int                           `json:"high_fives"`
+	AvgScore         float64                       `json:"avg_score"`
+	AvgGoals         float64                       `json:"avg_goals"`
+	AvgAssists       float64                       `json:"avg_assists"`
+	AvgSaves         float64                       `json:"avg_saves"`
+	AvgShots         float64                       `json:"avg_shots"`
+	AvgDemos         float64                       `json:"avg_demos"`
+	ShootingPct      float64                       `json:"shooting_pct"`
+	CurrentRank      *PlayerPlaylistRank           `json:"current_rank,omitempty"`
+	Ranks            map[string]PlayerPlaylistRank `json:"ranks,omitempty"`
+}

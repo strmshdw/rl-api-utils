@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   ReplayApiError,
+  buildMatchFivesUrl,
   buildReplayFileUrl,
   buildReplayStatusUrl,
   describeReplayError,
@@ -8,6 +9,7 @@ import {
   fetchReplayBinary,
   fetchReplayStatus,
   formatBytes,
+  postMatchFives,
   type ReplayStatusResponse,
 } from './replayApi';
 
@@ -167,5 +169,41 @@ describe('replayApi', () => {
     expect(unavailable.canSearchBallchasing).toBe(true);
     expect(formatBytes(1536)).toBe('1.5 KB');
     expect(formatBytes(1024 * 1024 * 2.5)).toBe('2.50 MB');
+  });
+
+  it('posts extracted match fives idempotently and degrades to null on non-OK/network errors', async () => {
+    expect(buildMatchFivesUrl('guid/42')).toBe('/api/matches/guid%2F42/fives');
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: 'ok',
+            match_guid: 'g-1',
+            low_fives: 2,
+            high_fives: 0,
+            fives_parsed: true,
+            fives_events: [],
+            players_updated: 1,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(new Response('not found', { status: 404 }))
+      .mockRejectedValueOnce(new Error('offline'));
+
+    const payload = {
+      players: [{ player_name: 'XanderBrendon', team: 1, low_fives: 2, high_fives: 0 }],
+      events: [],
+    };
+    const okRes = await postMatchFives('g-1', payload);
+    expect(okRes).toMatchObject({ status: 'ok', low_fives: 2, fives_parsed: true });
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/matches/g-1/fives',
+      expect.objectContaining({ method: 'POST' }),
+    );
+
+    expect(await postMatchFives('g-missing', payload)).toBeNull();
+    expect(await postMatchFives('g-offline', payload)).toBeNull();
   });
 });

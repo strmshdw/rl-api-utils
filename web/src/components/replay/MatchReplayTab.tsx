@@ -1,5 +1,4 @@
 import React, {
-  Component,
   Suspense,
   lazy,
   useCallback,
@@ -15,6 +14,7 @@ import type {
 } from '@rl-replay/viewer-sdk';
 import { HistoricalMatchRecord } from '../../types/api';
 import {
+  MatchFivesResponse,
   ReplayApiError,
   ReplayErrorGuidance,
   ReplayFetchProgress,
@@ -26,6 +26,7 @@ import {
   fetchReplayBinary,
   fetchReplayStatus,
   formatBytes,
+  postMatchFives,
 } from './replayApi';
 import {
   ActiveWebmRecording,
@@ -44,7 +45,18 @@ import {
   ReplayToolAction,
   ReplayViewerToolbar,
 } from './ReplayViewerToolbar';
-import type { ReplayLoadInput, SdkSyncedState } from './ReplayViewerStage';
+import {
+  ReplayErrorOverlay,
+  ReplayLoadPhase,
+  ReplayLoadingOverlay,
+  ViewerErrorBoundary,
+} from './ReplayStatusOverlays';
+import type {
+  ExtractedStoreFives,
+  ReplayLoadInput,
+  ReplaySeekRequest,
+  SdkSyncedState,
+} from './ReplayViewerStage';
 
 const LazyReplayViewerStage = lazy(() => import('./ReplayViewerStage'));
 
@@ -54,49 +66,8 @@ interface MatchReplayTabProps {
   theaterMode: boolean;
   onToggleTheaterMode: () => void;
   onRegisterEscapeGuard?: (guard: ((event: Event) => boolean) | null) => void;
-}
-
-type ReplayLoadPhase =
-  | 'checking'
-  | 'searching_ballchasing'
-  | 'downloading'
-  | 'parsing'
-  | 'ready'
-  | 'unavailable'
-  | 'error';
-
-class ViewerErrorBoundary extends Component<
-  { onError?: (err: Error) => void; children: React.ReactNode },
-  { error: Error | null }
-> {
-  state: { error: Error | null } = { error: null };
-
-  static getDerivedStateFromError(error: Error): { error: Error } {
-    return { error };
-  }
-
-  componentDidCatch(error: Error): void {
-    this.props.onError?.(error);
-  }
-
-  render(): React.ReactNode {
-    if (this.state.error) {
-      return (
-        <div
-          data-testid="replay-webgl-error"
-          className="flex flex-col items-center justify-center gap-3 p-8 text-center bg-black text-ink h-full min-h-[380px]"
-        >
-          <span className="text-loss font-extrabold text-base uppercase tracking-wider">
-            3D VIEWER RENDER ERROR
-          </span>
-          <p className="text-sm text-muted max-w-md font-sans">
-            {this.state.error.message || 'WebGL2 context could not be initialized.'}
-          </p>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
+  seekRequest?: ReplaySeekRequest | null;
+  onFivesSynced?: (response: MatchFivesResponse) => void;
 }
 
 export const MatchReplayTab: React.FC<MatchReplayTabProps> = ({
@@ -105,6 +76,8 @@ export const MatchReplayTab: React.FC<MatchReplayTabProps> = ({
   theaterMode,
   onToggleTheaterMode,
   onRegisterEscapeGuard,
+  seekRequest,
+  onFivesSynced,
 }) => {
   const [phase, setPhase] = useState<ReplayLoadPhase>('checking');
   const [statusInfo, setStatusInfo] = useState<ReplayStatusResponse | null>(null);
@@ -140,6 +113,9 @@ export const MatchReplayTab: React.FC<MatchReplayTabProps> = ({
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const localFileInputRef = useRef<HTMLInputElement>(null);
   const appendSeriesInputRef = useRef<HTMLInputElement>(null);
+  const pushedFivesGuidsRef = useRef<Set<string>>(new Set());
+  const onFivesSyncedRef = useRef(onFivesSynced);
+  onFivesSyncedRef.current = onFivesSynced;
 
   const showNotice = useCallback((msg: string) => {
     setStatusNotice(msg);
@@ -254,6 +230,7 @@ export const MatchReplayTab: React.FC<MatchReplayTabProps> = ({
         id: ++loadSeqRef.current,
         filename,
         bytes: downloaded.bytes,
+        serverBacked: true,
       });
     },
     [],
@@ -394,6 +371,31 @@ export const MatchReplayTab: React.FC<MatchReplayTabProps> = ({
     [showNotice],
   );
 
+  const handleFivesExtracted = useCallback(
+    (extracted: ExtractedStoreFives & { fromServerBacked: boolean }) => {
+      const targetGuid = (match.match_guid || '').trim();
+      if (!targetGuid) return;
+      const normalizedTarget = targetGuid.toLowerCase();
+      const normalizedMetaGuid = (extracted.matchGuid || '').trim().toLowerCase();
+      // Only push fives back for server-backed replays of this match, or a local file whose GUID matches this match.
+      if (
+        !extracted.fromServerBacked &&
+        (!normalizedMetaGuid || normalizedMetaGuid !== normalizedTarget)
+      ) {
+        return;
+      }
+      if (pushedFivesGuidsRef.current.has(normalizedTarget)) return;
+      pushedFivesGuidsRef.current.add(normalizedTarget);
+
+      void postMatchFives(targetGuid, extracted.payload).then((res) => {
+        if (res) {
+          onFivesSyncedRef.current?.(res);
+        }
+      });
+    },
+    [match.match_guid],
+  );
+
   const handleSdkStateSync = useCallback((patch: SdkSyncedState) => {
     if (patch.profile !== undefined) setProfile(patch.profile);
     if (patch.voronoiVisible !== undefined) setVoronoiVisible(patch.voronoiVisible);
@@ -457,7 +459,7 @@ export const MatchReplayTab: React.FC<MatchReplayTabProps> = ({
           }
           case 'csv_metrics': {
             exportViewerAnalyticsCsv(viewer, baseName, 'metrics74');
-            showNotice('SAVED 79-METRIC CSV');
+            showNotice('SAVED 81-METRIC CSV');
             break;
           }
           case 'csv_tables': {
@@ -632,6 +634,7 @@ export const MatchReplayTab: React.FC<MatchReplayTabProps> = ({
             >
               <LazyReplayViewerStage
                 loadInput={loadInput}
+                seekRequest={seekRequest}
                 profile={profile}
                 arenaTheme={arenaTheme}
                 glassPreset={glassPreset}
@@ -641,6 +644,7 @@ export const MatchReplayTab: React.FC<MatchReplayTabProps> = ({
                 theaterMode={theaterMode}
                 onViewerReady={handleViewerReady}
                 onReplayLoaded={handleReplayLoaded}
+                onFivesExtracted={handleFivesExtracted}
                 onSdkStateSync={handleSdkStateSync}
                 onExternalLocalLoad={handleExternalLocalLoad}
                 onExternalFilesSelected={handleExternalFilesSelected}
@@ -656,134 +660,25 @@ export const MatchReplayTab: React.FC<MatchReplayTabProps> = ({
           phase === 'searching_ballchasing' ||
           phase === 'downloading' ||
           phase === 'parsing') && (
-          <div
-            data-testid="replay-status-overlay"
-            data-phase={phase}
-            className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 p-8 bg-[#050811]/95 text-center"
-          >
-            <div className="flex flex-col items-center gap-2 max-w-lg w-full">
-              <span className="text-xs font-extrabold uppercase tracking-widest text-blue-ink">
-                {phase === 'checking'
-                  ? 'CHECKING REPLAY AVAILABILITY…'
-                  : phase === 'searching_ballchasing'
-                  ? 'SEARCHING BALLCHASING ARCHIVE…'
-                  : phase === 'downloading'
-                  ? resolvedSource === 'ballchasing'
-                    ? 'DOWNLOADING REPLAY FROM BALLCHASING…'
-                    : resolvedSource === 'cache'
-                    ? 'LOADING FROM LOCAL BALLCHASING CACHE…'
-                    : 'LOADING LOCAL REPLAY FILE…'
-                  : 'PARSING REPLAY IN WASM & INITIALIZING 3D ARENA…'}
-              </span>
-
-              {resolvedFilename && (
-                <span className="text-xs t-font-mono text-muted truncate max-w-full">
-                  {resolvedFilename}
-                </span>
-              )}
-
-              {/* Streaming Byte Progress Bar */}
-              <div className="w-full max-w-md h-2 bg-line-2 overflow-hidden mt-1">
-                {phase === 'downloading' && progress?.percent != null ? (
-                  <div
-                    data-testid="replay-progress-bar"
-                    className="h-full bg-blue-ink transition-[width] duration-150"
-                    style={{ width: `${progress.percent}%` }}
-                  />
-                ) : (
-                  <div className="h-full w-1/3 bg-blue-ink animate-pulse" />
-                )}
-              </div>
-
-              {phase === 'downloading' && progress && (
-                <span data-testid="replay-progress-text" className="text-xs t-font-mono text-ink-2">
-                  {formatBytes(progress.loadedBytes)}
-                  {progress.totalBytes ? ` / ${formatBytes(progress.totalBytes)}` : ''}
-                  {progress.percent != null ? ` (${progress.percent}%)` : ''}
-                </span>
-              )}
-
-              {(phase === 'downloading' || phase === 'searching_ballchasing') && (
-                <button
-                  type="button"
-                  data-testid="replay-cancel-btn"
-                  onClick={handleCancelDownload}
-                  className="mt-2 px-4 py-1.5 t-bg-page bg-page border border-outline text-xs font-extrabold uppercase tracking-wider text-muted hover:text-loss hover:border-loss t-radius cursor-pointer"
-                >
-                  CANCEL
-                </button>
-              )}
-            </div>
-          </div>
+          <ReplayLoadingOverlay
+            phase={phase}
+            resolvedSource={resolvedSource}
+            resolvedFilename={resolvedFilename}
+            progress={progress}
+            onCancelDownload={handleCancelDownload}
+          />
         )}
 
         {/* Unavailable / Error State (with Retry, Ballchasing Lookup & Local File Fallback) */}
         {(phase === 'unavailable' || phase === 'error') && guidance && (
-          <div
-            data-testid="replay-error-state"
-            data-phase={phase}
-            className="absolute inset-0 z-20 flex flex-col items-center justify-center p-8 bg-[#050811] text-center"
-          >
-            <div className="max-w-lg w-full t-bg-panel bg-panel border border-line p-6 flex flex-col items-center gap-3 t-radius">
-              <span
-                className={`text-sm font-extrabold uppercase tracking-widest ${
-                  phase === 'error' ? 'text-loss' : 'text-orange-ink'
-                }`}
-              >
-                {guidance.title}
-              </span>
-              <p className="text-sm text-ink font-sans leading-relaxed">{guidance.detail}</p>
-              <p className="text-xs text-muted font-sans leading-relaxed">{guidance.hint}</p>
-
-              {statusInfo?.ballchasing_url && (
-                <a
-                  href={statusInfo.ballchasing_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs font-bold uppercase tracking-wider text-blue-ink hover:underline"
-                >
-                  OPEN ON BALLCHASING ↗
-                </a>
-              )}
-
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                {guidance.canSearchBallchasing && (
-                  <button
-                    type="button"
-                    data-testid="replay-search-ballchasing-btn"
-                    onClick={() => void loadMatchReplay({ lookupBallchasing: true })}
-                    className="px-4 py-2 t-bg-blue-slab bg-blue-slab text-white font-extrabold text-xs uppercase tracking-wider hover:opacity-90 t-radius cursor-pointer"
-                  >
-                    SEARCH BALLCHASING &amp; DOWNLOAD
-                  </button>
-                )}
-
-                {guidance.canRetry && (
-                  <button
-                    type="button"
-                    data-testid="replay-retry-btn"
-                    onClick={() => void loadMatchReplay()}
-                    className="px-4 py-2 t-bg-page bg-page border border-outline text-ink font-extrabold text-xs uppercase tracking-wider hover:border-ink hover:text-ink-strong t-radius cursor-pointer"
-                  >
-                    ⟳ RETRY
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  data-testid="replay-load-local-btn"
-                  onClick={() => localFileInputRef.current?.click()}
-                  className="px-4 py-2 t-bg-ink bg-ink text-page font-extrabold text-xs uppercase tracking-wider hover:bg-blue-ink t-radius cursor-pointer"
-                >
-                  LOAD LOCAL .REPLAY / .RLBUNDLE
-                </button>
-              </div>
-
-              <span className="text-[11px] text-faint uppercase tracking-wider pt-1">
-                OR DRAG &amp; DROP A .REPLAY, .RLBUNDLE OR .JSON FILE ANYWHERE HERE
-              </span>
-            </div>
-          </div>
+          <ReplayErrorOverlay
+            phase={phase}
+            guidance={guidance}
+            statusInfo={statusInfo}
+            onSearchBallchasing={() => void loadMatchReplay({ lookupBallchasing: true })}
+            onRetry={() => void loadMatchReplay()}
+            onLoadLocal={() => localFileInputRef.current?.click()}
+          />
         )}
       </div>
     </div>

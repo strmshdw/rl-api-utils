@@ -148,3 +148,57 @@ export interface StampingConfig {
   relationship_min_games: number;
 }
 
+/** Timestamped Low Five or High Five celebration event extracted from a replay. */
+export interface FivesEvent {
+  type: 'low_five' | 'high_five';
+  timestamp_seconds: number;
+  frame: number;
+  player_name: string;
+  player_id?: string;
+  team: number;
+}
+
+/** Per-player Low Five and High Five counts reported for a match. */
+export interface MatchPlayerFivesInput {
+  player_id?: string;
+  player_name: string;
+  team: number;
+  low_fives: number;
+  high_fives: number;
+}
+
+/** Idempotent payload carrying per-player Low Five/High Five counts and celebration events for a match. */
+export interface MatchFivesPayload {
+  players: MatchPlayerFivesInput[];
+  events: FivesEvent[];
+}
+
+/** Aggregated current-session stats, W-L record, and rank snapshot for a detected party teammate. */
+export interface PartyTeammateSessionStats {
+  player_id: string;
+  platform: string;
+  name: string;
+  is_in_current_match: boolean;
+  games_together: number;
+  wins_together: number;
+  losses_together: number;
+  win_rate: number;
+  score: number;
+  goals: number;
+  assists: number;
+  saves: number;
+  shots: number;
+  demos: number;
+  low_fives: number;
+  high_fives: number;
+  avg_score: number;
+  avg_goals: number;
+  avg_assists: number;
+  avg_saves: number;
+  avg_shots: number;
+  avg_demos: number;
+  shooting_pct: number;
+  current_rank?: PlayerPlaylistRank;
+  ranks?: Record<string, PlayerPlaylistRank>;
+}
+

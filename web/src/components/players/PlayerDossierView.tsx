@@ -108,6 +108,12 @@ export const PlayerDossierView: React.FC<PlayerDossierViewProps> = ({
   const displayTotalMatches = d.isDemoMatches
     ? d.filteredAndSortedMatches.length
     : d.totalMatches;
+  const careerLowFives =
+    d.profile?.total_low_fives ??
+    (d.withStats.total_low_fives || 0) + (d.vsStats.total_low_fives || 0);
+  const careerHighFives =
+    d.profile?.total_high_fives ??
+    (d.withStats.total_high_fives || 0) + (d.vsStats.total_high_fives || 0);
 
   return (
     <>
@@ -206,6 +212,45 @@ export const PlayerDossierView: React.FC<PlayerDossierViewProps> = ({
                 d.setMatchPage(1);
               }}
             />
+          </div>
+
+          {/* Career / Scoped Low Fives & High Fives Celebrations Strip */}
+          <div
+            data-testid="dossier-fives-kpis"
+            className={`${padX} grid grid-cols-1 sm:grid-cols-2 gap-3.5 t-num`}
+          >
+            <div className="t-bg-panel bg-panel t-border border border-line px-4 py-3 flex items-center justify-between gap-3">
+              <div>
+                <div className={PANEL_LABEL}>LOW FIVES</div>
+                <div className="text-xs font-bold text-muted uppercase tracking-wider mt-0.5">
+                  GOAL CELEBRATION BUMPS
+                </div>
+              </div>
+              <span
+                data-testid="dossier-low-fives-value"
+                className={`t-font-mono font-extrabold text-3xl leading-none px-2.5 py-1 t-radius ${
+                  careerLowFives > 0 ? 'cartouche-celadon' : 'text-faint'
+                }`}
+              >
+                {careerLowFives}
+              </span>
+            </div>
+            <div className="t-bg-panel bg-panel t-border border border-line px-4 py-3 flex items-center justify-between gap-3">
+              <div>
+                <div className={PANEL_LABEL}>HIGH FIVES</div>
+                <div className="text-xs font-bold text-muted uppercase tracking-wider mt-0.5">
+                  AERIAL GOAL CELEBRATIONS
+                </div>
+              </div>
+              <span
+                data-testid="dossier-high-fives-value"
+                className={`t-font-mono font-extrabold text-3xl leading-none px-2.5 py-1 t-radius ${
+                  careerHighFives > 0 ? 'cartouche-gold' : 'text-faint'
+                }`}
+              >
+                {careerHighFives}
+              </span>
+            </div>
           </div>
 
           {/* Active Secondary Filter Summary Bar */}
@@ -495,6 +540,7 @@ export const PlayerDossierView: React.FC<PlayerDossierViewProps> = ({
           localPlayerIds={localPlayerIds}
           onPlayerClick={onSelectPlayer}
           inspectedPlayerId={d.id}
+          onMatchUpdated={() => d.refreshDossier()}
         />
       )}
 

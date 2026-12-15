@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CurrentMatchResponse } from '../../types/api';
+import { FivesCountBadges } from '../common/FivesBadges';
 import { PlatformBadge } from '../common/PlatformBadge';
 import { PlayerDossierView } from './PlayerDossierView';
 import { PlayerProfileDialog } from './PlayerProfileDialog';
@@ -80,6 +81,11 @@ export const PlayerProfilePage: React.FC<PlayerProfilePageProps> = ({
                   {b.label}
                 </span>
               ))}
+              <FivesCountBadges
+                lowFives={dossier.profile?.total_low_fives}
+                highFives={dossier.profile?.total_high_fives}
+                compact
+              />
               <button
                 type="button"
                 onClick={copyId}

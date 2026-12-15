@@ -231,6 +231,9 @@ func (d *Daemon) handleGetMatchReplay(w http.ResponseWriter, r *http.Request) {
 
 	// 1. Local disk or viewer cache hit (instant, zero network).
 	if localPath, source, _ := d.findLocalReplayFile(rec, canonicalGUID, bcID); localPath != "" {
+		if r.Method != http.MethodHead && rec != nil && !rec.FivesParsed && !rec.FivesParseFailed {
+			d.extractMatchFivesAsync(canonicalGUID, localPath)
+		}
 		d.serveReplayFile(w, r, localPath, source, filename, canonicalGUID, bcID, asAttachment)
 		return
 	}
@@ -288,6 +291,9 @@ func (d *Daemon) handleGetMatchReplay(w http.ResponseWriter, r *http.Request) {
 		}
 		bcID = strings.TrimSpace(found.ID)
 		if cachedPath, source, _ := d.findLocalReplayFile(rec, canonicalGUID, bcID); cachedPath != "" {
+			if rec != nil && !rec.FivesParsed && !rec.FivesParseFailed {
+				d.extractMatchFivesAsync(canonicalGUID, cachedPath)
+			}
 			d.serveReplayFile(w, r, cachedPath, source, filename, canonicalGUID, bcID, asAttachment)
 			return
 		}
@@ -305,6 +311,7 @@ func (d *Daemon) handleGetMatchReplay(w http.ResponseWriter, r *http.Request) {
 	if rec == nil {
 		d.mirrorSessionCacheAlias(cachePath, canonicalGUID)
 	}
+	d.extractMatchFivesAsync(canonicalGUID, cachePath)
 
 	d.serveReplayFile(w, r, cachePath, replaySourceBallchasing, filename, canonicalGUID, bcID, asAttachment)
 }

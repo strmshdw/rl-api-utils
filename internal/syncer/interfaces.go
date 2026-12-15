@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dank/rl-api-utils/internal/ballchasing"
+	"github.com/dank/rl-api-utils/internal/contracts"
 	"github.com/dank/rl-api-utils/internal/psynet"
 	"github.com/dank/rl-api-utils/internal/storage"
 )
@@ -106,6 +107,12 @@ type ReplayStatsFetcher interface {
 	GetReplay(ctx context.Context, id string) (*ballchasing.ReplayItem, error)
 }
 
+// ReplayFivesExtractor extracts per-player Low Five / High Five counts and celebration events from a local .replay file.
+// Satisfied by *replayfives.Extractor without touching internal/replay/.
+type ReplayFivesExtractor interface {
+	ExtractFile(ctx context.Context, filePath string) (*contracts.MatchFivesPayload, error)
+}
+
 type rateLimiterProvider interface {
 	RateLimiter() *ballchasing.RateLimiter
 }
@@ -118,6 +125,7 @@ type Config struct {
 	LocalPlayerID   string
 	LocalPlayerName string
 	Logger          *slog.Logger
+	FivesExtractor  ReplayFivesExtractor
 }
 
 // Option allows configuring optional Syncer settings.
@@ -224,5 +232,12 @@ func WithClock(nowFn func() time.Time) Option {
 		if nowFn != nil {
 			s.nowFunc = nowFn
 		}
+	}
+}
+
+// WithFivesExtractor injects an optional Low Five / High Five extractor invoked after each replay download.
+func WithFivesExtractor(extractor ReplayFivesExtractor) Option {
+	return func(s *Syncer) {
+		s.fivesExtractor = extractor
 	}
 }

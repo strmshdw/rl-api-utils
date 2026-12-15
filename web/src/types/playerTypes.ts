@@ -40,6 +40,8 @@ export interface PlayerRoleStatsSummary {
   total_shots: number;
   total_demos_inflicted: number;
   total_demos_taken: number;
+  total_low_fives?: number;
+  total_high_fives?: number;
   avg_score: number;
   avg_goals: number;
   avg_assists: number;
@@ -157,6 +159,8 @@ export interface PlayerSummary {
   opponent_wins?: number;
   opponent_losses?: number;
   encounters_count?: number;
+  total_low_fives?: number;
+  total_high_fives?: number;
   with_you_stats?: PlayerRoleStatsSummary;
   against_you_stats?: PlayerRoleStatsSummary;
   relationship_tag?: string;
@@ -182,6 +186,8 @@ export interface MatchPlayerRecord {
   saves: number;
   shots: number;
   demos: number;
+  low_fives?: number;
+  high_fives?: number;
   car_name?: string;
   stats_json?: string;
 }
@@ -223,6 +229,8 @@ export interface PlayerDetailResponse {
   opponent_wins?: number;
   opponent_losses?: number;
   encounters_count?: number;
+  total_low_fives?: number;
+  total_high_fives?: number;
   with_you_stats?: PlayerRoleStatsSummary;
   against_you_stats?: PlayerRoleStatsSummary;
   relationship_tag?: string;

@@ -21,6 +21,7 @@ import {
   SectionLabel,
   Segmented,
 } from '../common/ui';
+import { FivesCountBadges, matchFivesOf } from '../common/FivesBadges';
 
 export type OutcomeFilter = 'all' | 'victory' | 'defeat';
 
@@ -45,6 +46,7 @@ const SessionMatchRow: React.FC<{
   const us = localTeam === 0 ? match.blue_score : match.orange_score;
   const them = localTeam === 0 ? match.orange_score : match.blue_score;
   const local = match.players?.find((p) => p.is_local);
+  const fives = matchFivesOf(match);
   const mvp = findMvp(match.players || [], match.winner_team, match.blue_score, match.orange_score);
   const isLocalMvp = !!local && mvp?.player_id === local.player_id;
   const stat = (v: number | undefined, colorClass: string) =>
@@ -84,6 +86,7 @@ const SessionMatchRow: React.FC<{
             {formatDuration(match.duration_seconds)}
           </span>
           {isLocalMvp && <MvpChip large />}
+          <FivesCountBadges lowFives={fives.lowFives} highFives={fives.highFives} compact />
           {onWatchReplay && (
             <button
               type="button"

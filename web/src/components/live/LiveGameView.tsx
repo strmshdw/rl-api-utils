@@ -19,6 +19,9 @@ import { SAMPLE_CURRENT_MATCH } from '../../utils/sampleData';
 import { PlayerProfileDialog } from '../players/PlayerProfileDialog';
 import { HistoricalMatchDetailModal, TelemetryTab } from '../historical/HistoricalMatchDetailModal';
 import { sessionMatchToHistoricalRecord } from '../historical/historyData';
+import { resolvePreviousSessionMatch } from '../../utils/liveSessionParty';
+import { LiveSessionSummaryPanel } from './LiveSessionSummaryPanel';
+import { LivePreviousMatchCard } from './LivePreviousMatchCard';
 
 const EMPTY_DATE_PARAMS: { from?: string; to?: string } = {};
 
@@ -149,6 +152,11 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({
     const scoped = filterSessionByPlaylist(session.continuable_session, normalizedScopeKey);
     return scoped && scoped.total_matches > 0 ? scoped : null;
   }, [session?.continuable_session, normalizedScopeKey]);
+
+  const previousMatch = useMemo(
+    () => resolvePreviousSessionMatch(session, effectiveMatch),
+    [session, effectiveMatch],
+  );
 
   if (!shouldShowMatch || !effectiveMatch) {
     return (
@@ -307,11 +315,43 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({
         ))}
       </div>
 
+      {(session || previousMatch) && (
+        <div
+          data-testid="live-below-fold"
+          className="flex flex-col gap-5 pt-4 mt-1 border-t t-border border-line"
+        >
+          {session && (
+            <LiveSessionSummaryPanel
+              session={session}
+              liveMatch={effectiveMatch}
+              onShowSession={onShowSession}
+              onInspectPlayer={handleInspectPlayer}
+            />
+          )}
+          {previousMatch && (
+            <LivePreviousMatchCard
+              match={previousMatch}
+              onInspectPlayer={handleInspectPlayer}
+              onOpenMatchTelemetry={handleOpenMatchTelemetry}
+            />
+          )}
+        </div>
+      )}
+
       {fallbackPlayer && (
         <PlayerProfileDialog
           playerId={fallbackPlayer.id}
           playerName={fallbackPlayer.name}
           onClose={() => setFallbackPlayer(null)}
+        />
+      )}
+
+      {fallbackMatch && (
+        <HistoricalMatchDetailModal
+          match={sessionMatchToHistoricalRecord(fallbackMatch)}
+          initialTab={fallbackMatchTab}
+          onClose={() => setFallbackMatch(null)}
+          onPlayerClick={handleInspectPlayer}
         />
       )}
 

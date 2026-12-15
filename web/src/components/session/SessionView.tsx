@@ -468,6 +468,7 @@ export const SessionView: React.FC<SessionViewProps> = ({
           onClose={() => setSelectedMatch(null)}
           localPlayerIds={localPlayerIds}
           kickerPrefix={`SESSION MATCH · ${formatAgo(selectedMatch.ended_at)}`}
+          onMatchUpdated={() => onRefreshSession?.()}
           onPlayerClick={(pId, pName) => {
             if (onInspectPlayer) {
               onInspectPlayer(pId, pName);

@@ -310,3 +310,111 @@ func TestFilterSessionSummary_ScopingAndMath(t *testing.T) {
 		t.Fatalf("unexpected filtered most played playlist: %+v", filtered.MostPlayedPlaylist)
 	}
 }
+
+func TestTelemetry_HydratesDurationSecondsAndMissingPlayerRanks(t *testing.T) {
+	ctx := context.Background()
+	store, err := storage.NewSQLiteStore(filepath.Join(t.TempDir(), "duration_ranks.db"))
+	if err != nil {
+		t.Fatalf("NewSQLiteStore failed: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	now := time.Date(2026, 12, 15, 14, 0, 0, 0, time.UTC)
+	tracker := session.NewSessionTracker(
+		session.WithStateStore(store),
+		session.WithClock(func() time.Time { return now }),
+	)
+	localID := "Steam|76561198000000001|0"
+	tracker.SetLocalPlayerIDs([]string{localID})
+
+	// Conclude match with DurationSeconds == 0 (no prior RecordActiveMatch) and unranked local/opponent,
+	// while TeammateAlreadyRanked already has a live rank that MUST NOT be clobbered.
+	win0 := 0
+	tracker.ConcludeMatch(&playertrack.CurrentMatchResponse{
+		MatchGUID:  "hydrate-dur-rank-1",
+		PlaylistID: 11,
+		MatchEnded: true,
+		LocalTeam:  &win0,
+		WinnerTeam: &win0,
+		Result:     "victory",
+		LocalPlayer: &playertrack.LobbyPlayer{
+			PlayerID: localID, Platform: "Steam", Name: "LocalHero", TeamNum: 0, IsLocal: true,
+			Stats: playertrack.PlayerStatsSummary{Score: 540, Goals: 2},
+		},
+		Teammates: []playertrack.LobbyPlayer{
+			{
+				PlayerID: "Epic|mate_ranked|0", Platform: "Epic", Name: "RankedMate", TeamNum: 0,
+				CurrentRank: &playertrack.PlayerPlaylistRank{
+					PlaylistID: 11, Tier: 17, Division: 2, RankName: "Grand Champion II Division III", ShortRank: "GC2 · Div III", MMR: 1625,
+				},
+			},
+		},
+		Opponents: []playertrack.LobbyPlayer{
+			{
+				PlayerID: "PlayStation|opp_unranked|0", Platform: "PlayStation", Name: "OppUnranked", TeamNum: 1,
+				Stats: playertrack.PlayerStatsSummary{Score: 310, Goals: 1},
+			},
+		},
+	})
+
+	// Seed SQLite ReplayMatchStats with Duration=368, Overtime=true, MapName="DFHStadium_P", and player ranks.
+	if err := store.SyncReplayStats(ctx, &storage.ReplayMatchStats{
+		MatchGUID:   "hydrate-dur-rank-1",
+		MapName:     "DFHStadium_P",
+		Playlist:    11,
+		BlueScore:   2,
+		OrangeScore: 1,
+		WinnerTeam:  &win0,
+		Duration:    368,
+		Overtime:    true,
+		Date:        now.Format(time.RFC3339),
+		Players: []storage.ReplayPlayerStats{
+			{
+				Name: "LocalHero", Platform: "Steam", OnlineID: "76561198000000001", Team: 0, IsLocal: true,
+				Score: 540, Goals: 2, MMR: 1455,
+				Rank: &domain.PlayerRank{Tier: 16, Division: 2, Name: "Grand Champion I Division II", ShortRank: "GC I · DIV II", MMR: 1455},
+			},
+			{
+				Name: "RankedMate", Platform: "Epic", OnlineID: "mate_ranked", Team: 0,
+				MMR: 1400,
+				Rank: &domain.PlayerRank{Tier: 15, Division: 1, Name: "Champion III Division I", ShortRank: "C3 · DIV I", MMR: 1400},
+			},
+			{
+				Name: "OppUnranked", Platform: "PlayStation", OnlineID: "opp_unranked", Team: 1,
+				Score: 310, Goals: 1, MMR: 1390,
+				Rank: &domain.PlayerRank{Tier: 15, Division: 3, Name: "Champion III Division III", ShortRank: "C3 · DIV III", MMR: 1390},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("SyncReplayStats failed: %v", err)
+	}
+
+	summary := tracker.GetSessionSummary()
+	if len(summary.Matches) != 1 {
+		t.Fatalf("expected 1 match, got %d", len(summary.Matches))
+	}
+	m := summary.Matches[0]
+	if m.DurationSeconds != 368 {
+		t.Fatalf("expected hydrated DurationSeconds=368, got %d", m.DurationSeconds)
+	}
+	if m.MapName != "DFHStadium_P" || !m.Overtime {
+		t.Fatalf("expected MapName=DFHStadium_P and Overtime=true, got %q / %v", m.MapName, m.Overtime)
+	}
+
+	byName := make(map[string]session.SessionMatchPlayer, len(m.Players))
+	for _, p := range m.Players {
+		byName[p.Name] = p
+	}
+	localP := byName["LocalHero"]
+	if localP.Tier != 16 || localP.Division != 2 || localP.MMR != 1455 || localP.RankName == "" || localP.ShortRank == "" {
+		t.Fatalf("expected LocalHero rank hydrated from telemetry, got %+v", localP)
+	}
+	oppP := byName["OppUnranked"]
+	if oppP.Tier != 15 || oppP.Division != 3 || oppP.MMR != 1390 || oppP.RankName == "" || oppP.ShortRank == "" {
+		t.Fatalf("expected OppUnranked rank hydrated from telemetry, got %+v", oppP)
+	}
+	mateP := byName["RankedMate"]
+	if mateP.Tier != 17 || mateP.MMR != 1625 {
+		t.Fatalf("expected RankedMate existing live rank (Tier=17, MMR=1625) preserved, got %+v", mateP)
+	}
+}

@@ -271,6 +271,8 @@ func (s *Syncer) downloadOneMatch(ctx context.Context, rec *storage.MatchRecord,
 		return err, nil
 	}
 
+	s.extractAndSaveMatchFives(ctx, rec.MatchGUID, finalPath)
+
 	withOptMutex(statsMu, func() { stats.DownloadedCount++ })
 	s.logger.Info("downloaded replay successfully", slog.String("guid", rec.MatchGUID), slog.String("local_path", finalPath))
 

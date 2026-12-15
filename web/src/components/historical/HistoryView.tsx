@@ -7,6 +7,7 @@ import {
 } from '../../utils/broadcast';
 import { isDemoMode, SAMPLE_HISTORICAL_MATCHES } from '../../utils/sampleData';
 import { COLUMN_HEADER, GhostButton, PageHeader, PrimaryButton, SearchInput, Segmented } from '../common/ui';
+import { matchFivesOf } from '../common/FivesBadges';
 import { AreaFilterBar } from '../common/AreaFilterBar';
 import { HistoricalMatchDetailModal, TelemetryTab } from './HistoricalMatchDetailModal';
 import { HISTORY_ROW_GRID, HistoryRow } from './HistoryRow';
@@ -25,6 +26,7 @@ type HistorySortOption =
   | 'goals-desc'
   | 'saves-desc'
   | 'demos-desc'
+  | 'fives-desc'
   | 'duration-desc';
 
 const STATUS_OPTIONS = [
@@ -141,6 +143,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           goals: 'goals',
           saves: 'saves',
           demos: 'demos',
+          fives: 'fives',
           duration: 'duration',
         };
         params.set('sort_by', mapField[field] || 'date');
@@ -280,6 +283,14 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
       if (sortOption === 'goals-desc') return localStat(b, 'goals') - localStat(a, 'goals');
       if (sortOption === 'saves-desc') return localStat(b, 'saves') - localStat(a, 'saves');
       if (sortOption === 'demos-desc') return localStat(b, 'demos') - localStat(a, 'demos');
+      if (sortOption === 'fives-desc') {
+        const fa = matchFivesOf(a);
+        const fb = matchFivesOf(b);
+        const totalDiff = fb.lowFives + fb.highFives - (fa.lowFives + fa.highFives);
+        if (totalDiff !== 0) return totalDiff;
+        if (fb.highFives !== fa.highFives) return fb.highFives - fa.highFives;
+        return fb.lowFives - fa.lowFives;
+      }
       if (sortOption === 'duration-desc') return (b.stats?.duration || 0) - (a.stats?.duration || 0);
       return 0;
     });
@@ -418,6 +429,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               <option value="goals-desc">SORT: YOUR GOALS</option>
               <option value="saves-desc">SORT: YOUR SAVES</option>
               <option value="demos-desc">SORT: YOUR DEMOS</option>
+              <option value="fives-desc">SORT: FIVES</option>
               <option value="duration-desc">SORT: DURATION</option>
             </select>
           </div>
@@ -516,6 +528,12 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
           onPlayerClick={(pId, pName) => {
             setProfilePlayerId(pId);
             setProfilePlayerName(pName);
+          }}
+          onMatchUpdated={(updated) => {
+            setMatches((prev) =>
+              prev.map((item) => (item.match_guid === updated.match_guid ? updated : item)),
+            );
+            setDetailMatch((cur) => (cur?.match_guid === updated.match_guid ? updated : cur));
           }}
         />
       )}

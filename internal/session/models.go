@@ -120,6 +120,8 @@ type SessionMatchPlayer struct {
 	Tier           int                            `json:"tier"`
 	Division       int                            `json:"division"`
 	MMR            float64                        `json:"mmr"`
+	LowFives       int                            `json:"low_fives,omitempty"`
+	HighFives      int                            `json:"high_fives,omitempty"`
 	MatchupRecord  *storage.PlayerMatchup         `json:"matchup_record,omitempty"`
 }
 
@@ -140,9 +142,11 @@ func (p SessionMatchPlayer) DeepClone() SessionMatchPlayer {
 // SessionMatchDetail represents a completed match stored in the session history.
 type SessionMatchDetail struct {
 	MatchGUID       string               `json:"match_guid"`
-	PlaylistID      int                  `json:"playlist_id"`
-	PlaylistName    string               `json:"playlist_name"`
-	StartedAt       time.Time            `json:"started_at"`
+	PlaylistID      int                    `json:"playlist_id"`
+	PlaylistName    string                 `json:"playlist_name"`
+	MapName         string                 `json:"map_name,omitempty"`
+	Overtime        bool                   `json:"overtime,omitempty"`
+	StartedAt       time.Time              `json:"started_at"`
 	EndedAt         time.Time            `json:"ended_at"`
 	DurationSeconds int                  `json:"duration_seconds"`
 	Result          string               `json:"result"` // "victory", "defeat", "draw", "unknown"
@@ -150,10 +154,14 @@ type SessionMatchDetail struct {
 	WinnerTeam      *int                 `json:"winner_team,omitempty"`
 	BlueScore       int                  `json:"blue_score"`
 	OrangeScore     int                  `json:"orange_score"`
-	StartingMMR     float64              `json:"starting_mmr"`
-	EndingMMR       float64              `json:"ending_mmr"`
-	MMRChange       float64              `json:"mmr_change"` // EndingMMR - StartingMMR
-	Players         []SessionMatchPlayer `json:"players"`
+	StartingMMR     float64                `json:"starting_mmr"`
+	EndingMMR       float64                `json:"ending_mmr"`
+	MMRChange       float64                `json:"mmr_change"` // EndingMMR - StartingMMR
+	LowFives        int                    `json:"low_fives"`
+	HighFives       int                    `json:"high_fives"`
+	FivesParsed     bool                   `json:"fives_parsed"`
+	FivesEvents     []contracts.FivesEvent `json:"fives_events,omitempty"`
+	Players         []SessionMatchPlayer   `json:"players"`
 }
 
 // DeepClone returns an isolated copy of SessionMatchDetail.
@@ -175,6 +183,10 @@ func (m *SessionMatchDetail) DeepClone() *SessionMatchDetail {
 		for i, p := range m.Players {
 			clone.Players[i] = p.DeepClone()
 		}
+	}
+	if m.FivesEvents != nil {
+		clone.FivesEvents = make([]contracts.FivesEvent, len(m.FivesEvents))
+		copy(clone.FivesEvents, m.FivesEvents)
 	}
 	return &clone
 }
@@ -198,14 +210,18 @@ type SessionResponse struct {
 	TotalWins             int                               `json:"total_wins"`
 	TotalLosses           int                               `json:"total_losses"`
 	WinRate               float64                           `json:"win_rate"` // Percentage (0.0 - 100.0, rounded to 1 decimal place)
+	TotalLowFives         int                               `json:"total_low_fives"`
+	TotalHighFives        int                               `json:"total_high_fives"`
 	Playlists             map[string]*PlaylistSessionStats  `json:"playlists"`
 	MostPlayedPlaylist    *MostPlayedPlaylistSummary        `json:"most_played_playlist,omitempty"`
-	ForStats              *storage.PlayerRoleStatsSummary   `json:"for_stats,omitempty"`
-	AgainstStats          *storage.PlayerRoleStatsSummary   `json:"against_stats,omitempty"`
-	Matches               []*SessionMatchDetail             `json:"matches"`
-	ActiveMatch           *playertrack.CurrentMatchResponse `json:"active_match,omitempty"`
-	LocalPlayerIDs        []string                          `json:"local_player_ids,omitempty"`
-	ContinuableSession    *SessionResponse                  `json:"continuable_session,omitempty"`
+	ForStats              *storage.PlayerRoleStatsSummary       `json:"for_stats,omitempty"`
+	AgainstStats          *storage.PlayerRoleStatsSummary       `json:"against_stats,omitempty"`
+	PartyTeammates        []contracts.PartyTeammateSessionStats `json:"party_teammates,omitempty"`
+	Matches               []*SessionMatchDetail                 `json:"matches"`
+	ActiveMatch           *playertrack.CurrentMatchResponse        `json:"active_match,omitempty"`
+	LocalPlayerIDs        []string                                 `json:"local_player_ids,omitempty"`
+	LocalRanks            map[string]playertrack.PlayerPlaylistRank `json:"local_ranks,omitempty"`
+	ContinuableSession    *SessionResponse                         `json:"continuable_session,omitempty"`
 	ContinueWindowSeconds int                               `json:"continue_window_seconds,omitempty"`
 	CanContinue           bool                              `json:"can_continue,omitempty"`
 	StatsAPIReady         bool                              `json:"stats_api_ready"`
@@ -255,6 +271,9 @@ func (r *SessionResponse) DeepClone() *SessionResponse {
 		as := *r.AgainstStats
 		clone.AgainstStats = &as
 	}
+	if r.PartyTeammates != nil {
+		clone.PartyTeammates = clonePartyTeammates(r.PartyTeammates)
+	}
 	if r.Matches != nil {
 		clone.Matches = make([]*SessionMatchDetail, len(r.Matches))
 		for i, m := range r.Matches {
@@ -267,6 +286,12 @@ func (r *SessionResponse) DeepClone() *SessionResponse {
 	if r.LocalPlayerIDs != nil {
 		clone.LocalPlayerIDs = make([]string, len(r.LocalPlayerIDs))
 		copy(clone.LocalPlayerIDs, r.LocalPlayerIDs)
+	}
+	if r.LocalRanks != nil {
+		clone.LocalRanks = make(map[string]playertrack.PlayerPlaylistRank, len(r.LocalRanks))
+		for k, v := range r.LocalRanks {
+			clone.LocalRanks[k] = v
+		}
 	}
 	if r.ContinuableSession != nil {
 		clone.ContinuableSession = r.ContinuableSession.DeepClone()

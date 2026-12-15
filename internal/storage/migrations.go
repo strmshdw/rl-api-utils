@@ -38,6 +38,10 @@ CREATE TABLE IF NOT EXISTS matches (
     game_mode TEXT NOT NULL DEFAULT '',
     session_id TEXT NOT NULL DEFAULT '',
     ballchasing_group_id TEXT NOT NULL DEFAULT '',
+    low_fives INTEGER NOT NULL DEFAULT 0,
+    high_fives INTEGER NOT NULL DEFAULT 0,
+    fives_parsed INTEGER NOT NULL DEFAULT 0,
+    fives_events_json TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
@@ -47,6 +51,7 @@ CREATE INDEX IF NOT EXISTS idx_matches_upload_status ON matches(upload_status);
 CREATE INDEX IF NOT EXISTS idx_matches_record_ts ON matches(record_start_timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_matches_playlist ON matches(playlist);
 CREATE INDEX IF NOT EXISTS idx_matches_stats_sync ON matches(stats_sync_status);
+CREATE INDEX IF NOT EXISTS idx_matches_fives_parsed ON matches(fives_parsed);
 
 CREATE TABLE IF NOT EXISTS auth_state (
     provider TEXT PRIMARY KEY,
@@ -109,6 +114,8 @@ CREATE TABLE IF NOT EXISTS match_players (
     saves INTEGER NOT NULL DEFAULT 0,
     shots INTEGER NOT NULL DEFAULT 0,
     demos INTEGER NOT NULL DEFAULT 0,
+    low_fives INTEGER NOT NULL DEFAULT 0,
+    high_fives INTEGER NOT NULL DEFAULT 0,
     car_name TEXT NOT NULL DEFAULT '',
     stats_json TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (match_guid, player_id)
@@ -193,6 +200,9 @@ func runSchemaMigrations(ctx context.Context, db *sql.DB) error {
 	}
 	if err := migratePlayersTable(ctx, db); err != nil {
 		return fmt.Errorf("failed to migrate schema: %w", err)
+	}
+	if err := migrateMatchPlayersTable(ctx, db); err != nil {
+		return fmt.Errorf("failed to migrate match_players schema: %w", err)
 	}
 	if _, err := db.ExecContext(ctx, schemaDDL); err != nil {
 		return fmt.Errorf("failed to initialize schema: %w", err)
@@ -330,11 +340,37 @@ func migrateMatchesTable(ctx context.Context, db *sql.DB) error {
 		{"game_mode", "ALTER TABLE matches ADD COLUMN game_mode TEXT NOT NULL DEFAULT '';"},
 		{"session_id", "ALTER TABLE matches ADD COLUMN session_id TEXT NOT NULL DEFAULT '';"},
 		{"ballchasing_group_id", "ALTER TABLE matches ADD COLUMN ballchasing_group_id TEXT NOT NULL DEFAULT '';"},
+		{"low_fives", "ALTER TABLE matches ADD COLUMN low_fives INTEGER NOT NULL DEFAULT 0;"},
+		{"high_fives", "ALTER TABLE matches ADD COLUMN high_fives INTEGER NOT NULL DEFAULT 0;"},
+		{"fives_parsed", "ALTER TABLE matches ADD COLUMN fives_parsed INTEGER NOT NULL DEFAULT 0;"},
+		{"fives_events_json", "ALTER TABLE matches ADD COLUMN fives_events_json TEXT NOT NULL DEFAULT '';"},
 	}
 	for _, stmt := range alterStmts {
 		if !cols[stmt.col] {
 			if _, err := db.ExecContext(ctx, stmt.sql); err != nil {
 				return fmt.Errorf("failed to add column %s to matches: %w", stmt.col, err)
+			}
+		}
+	}
+	return nil
+}
+
+func migrateMatchPlayersTable(ctx context.Context, db *sql.DB) error {
+	cols, exists, err := tableColumns(ctx, db, "match_players")
+	if err != nil || !exists {
+		return err
+	}
+	alterStmts := []struct {
+		col string
+		sql string
+	}{
+		{"low_fives", "ALTER TABLE match_players ADD COLUMN low_fives INTEGER NOT NULL DEFAULT 0;"},
+		{"high_fives", "ALTER TABLE match_players ADD COLUMN high_fives INTEGER NOT NULL DEFAULT 0;"},
+	}
+	for _, stmt := range alterStmts {
+		if !cols[stmt.col] {
+			if _, err := db.ExecContext(ctx, stmt.sql); err != nil {
+				return fmt.Errorf("failed to add column %s to match_players: %w", stmt.col, err)
 			}
 		}
 	}

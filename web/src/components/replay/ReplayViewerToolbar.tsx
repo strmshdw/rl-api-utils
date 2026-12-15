@@ -443,7 +443,7 @@ export const ReplayViewerToolbar: React.FC<ReplayViewerToolbarProps> = ({
                   onExportAction('csv_metrics');
                 }}
               >
-                <span>ANALYTICS (79 METRICS)</span>
+                <span>ANALYTICS (81 METRICS)</span>
                 <span className="text-muted text-[10px]">.CSV</span>
               </button>
               <button

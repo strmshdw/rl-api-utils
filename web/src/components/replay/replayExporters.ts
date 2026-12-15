@@ -274,7 +274,7 @@ export function exportViewerAnalyticsCsv(
   }
   const exported = viewer.studio.exportCsvTables(report);
   const content = variant === 'combined' ? exported.combined : exported.metrics74;
-  const suffix = variant === 'combined' ? 'analytics_tables.csv' : 'analytics_79metrics.csv';
+  const suffix = variant === 'combined' ? 'analytics_tables.csv' : 'analytics_81metrics.csv';
   triggerTextDownload(content, `${sanitizeFileBase(baseName)}_${suffix}`, 'text/csv;charset=utf-8');
   return content.length;
 }

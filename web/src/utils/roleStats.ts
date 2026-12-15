@@ -26,6 +26,8 @@ export function emptyRoleStats(
     total_shots: 0,
     total_demos_inflicted: 0,
     total_demos_taken: 0,
+    total_low_fives: 0,
+    total_high_fives: 0,
     avg_score: 0,
     avg_goals: 0,
     avg_assists: 0,

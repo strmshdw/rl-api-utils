@@ -304,6 +304,7 @@ const DashboardShell: React.FC = () => {
           onClose={() => setTelemetryMatch(null)}
           localPlayerIds={localPlayerIds}
           onPlayerClick={handleInspectQuickPlayer}
+          onMatchUpdated={() => void refreshSession()}
         />
       )}
 

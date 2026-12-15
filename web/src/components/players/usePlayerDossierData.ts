@@ -109,6 +109,7 @@ export interface PlayerDossierDataState {
   setMatchPage: React.Dispatch<React.SetStateAction<number>>;
   clearFilters: () => void;
   saveNotes: (newNotes: string, newTags: string[]) => Promise<void>;
+  refreshDossier: () => void;
 }
 
 const CORE_SPECS: ReadonlyArray<{ id: number; label: string }> = [
@@ -172,6 +173,8 @@ function mapSortOptionToQuery(opt: ProfileSortOption): { sortBy: string; sortDir
       return { sortBy: 'saves', sortDir: 'desc' };
     case 'demos-desc':
       return { sortBy: 'demos', sortDir: 'desc' };
+    case 'fives-desc':
+      return { sortBy: 'fives', sortDir: 'desc' };
     case 'date-desc':
     default:
       return { sortBy: 'date', sortDir: 'desc' };
@@ -195,6 +198,8 @@ export function usePlayerDossierData(
   } | null>(null);
   const [isLoadingProfile, setIsLoadingProfile] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const refreshDossier = useCallback(() => setRefreshTick((n) => n + 1), []);
 
   const initialScope = parseDashboardPlaylist(playersArea.playlist);
   const [scopeTracker, setScopeTracker] = useState<{
@@ -407,6 +412,7 @@ export function usePlayerDossierData(
     profileScopeKey,
     dateRangeQueryParams.from,
     dateRangeQueryParams.to,
+    refreshTick,
   ]);
 
   useEffect(() => {
@@ -481,6 +487,7 @@ export function usePlayerDossierData(
     matchPage,
     dateRangeQueryParams.from,
     dateRangeQueryParams.to,
+    refreshTick,
   ]);
 
   const id = profile?.player_id ?? playerId ?? '';
@@ -626,6 +633,11 @@ export function usePlayerDossierData(
       if (sortOption === 'goals-desc') return pStat(b, 'goals') - pStat(a, 'goals');
       if (sortOption === 'saves-desc') return pStat(b, 'saves') - pStat(a, 'saves');
       if (sortOption === 'demos-desc') return pStat(b, 'demos') - pStat(a, 'demos');
+      if (sortOption === 'fives-desc') {
+        const aFives = (a.player_stats?.low_fives || 0) + (a.player_stats?.high_fives || 0);
+        const bFives = (b.player_stats?.low_fives || 0) + (b.player_stats?.high_fives || 0);
+        return bFives - aFives;
+      }
       return tB - tA;
     });
   }, [matches, isDemoMatches, activePlaylistParam, roleFilter, resultFilter, searchQuery, sortOption]);
@@ -720,5 +732,6 @@ export function usePlayerDossierData(
     setMatchPage,
     clearFilters,
     saveNotes,
+    refreshDossier,
   };
 }

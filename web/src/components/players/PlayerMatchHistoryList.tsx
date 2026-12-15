@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { PlayerMatchDetail } from '../../types/api';
 import { TeamBoxScore } from '../common/BoxScore';
+import { FivesCountBadges } from '../common/FivesBadges';
 import { SectionLabel } from '../common/ui';
 import { orientedMatchSummary, teamRows } from '../historical/historyData';
 import {
@@ -130,6 +131,7 @@ export const PlayerMatchHistoryList: React.FC<PlayerMatchHistoryListProps> = ({
                 <option value="goals-desc">SORT: GOALS</option>
                 <option value="saves-desc">SORT: SAVES</option>
                 <option value="demos-desc">SORT: DEMOS</option>
+                <option value="fives-desc">SORT: FIVES</option>
               </select>
             </>
           )}
@@ -197,6 +199,8 @@ export const PlayerMatchHistoryList: React.FC<PlayerMatchHistoryListProps> = ({
             const oppScore = flipFallback ? baseOriented.myScore : baseOriented.oppScore;
             const myTeamInk = myTeam === 0 ? 'text-blue-ink' : 'text-orange-ink';
             const oppTeamInk = myTeam === 0 ? 'text-orange-ink' : 'text-blue-ink';
+            const rowLowFives = m.player_stats?.low_fives ?? 0;
+            const rowHighFives = m.player_stats?.high_fives ?? 0;
 
             return (
               <div
@@ -238,6 +242,7 @@ export const PlayerMatchHistoryList: React.FC<PlayerMatchHistoryListProps> = ({
                   </div>
 
                   <div className="flex items-center gap-3 shrink-0">
+                    <FivesCountBadges lowFives={rowLowFives} highFives={rowHighFives} compact />
                     {onWatchReplay && (
                       <button
                         type="button"

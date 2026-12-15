@@ -59,7 +59,7 @@ func TestSQLiteStore_FactoryPragmasAndResilience(t *testing.T) {
 		t.Fatalf("foreign_keys = %d, err=%v; want 1", fk, err)
 	}
 
-	// Verify all 11 tables and 24 indexes exist.
+	// Verify all 11 tables and 25 indexes exist.
 	tables := []string{
 		"matches", "auth_state", "players", "player_matchups",
 		"processed_match_outcomes", "match_players", "mmr_history", "sessions",
@@ -72,8 +72,8 @@ func TestSQLiteStore_FactoryPragmasAndResilience(t *testing.T) {
 		}
 	}
 	var idxCount int
-	if err := sqlStore.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%';").Scan(&idxCount); err != nil || idxCount != 24 {
-		t.Fatalf("index count = %d, err=%v; want 24", idxCount, err)
+	if err := sqlStore.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%';").Scan(&idxCount); err != nil || idxCount != 25 {
+		t.Fatalf("index count = %d, err=%v; want 25", idxCount, err)
 	}
 
 	// 0-byte database file should initialize cleanly.

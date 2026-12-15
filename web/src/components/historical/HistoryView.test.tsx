@@ -371,4 +371,27 @@ describe('HistoryView', () => {
     expect(lastMatchCall).toContain('sort_by=goals');
     expect(lastMatchCall).toContain('sort_dir=desc');
   });
+
+  it('supports SORT: FIVES sending sort_by=fives and ordering rows by total celebrations descending', async () => {
+    const noFives = record({ match_guid: 'm-none', map_name: 'Mannfield', low_fives: 0, high_fives: 0 });
+    const twoFives = record({ match_guid: 'm-two', map_name: 'DFH Stadium', low_fives: 2, high_fives: 0 });
+    const threeFives = record({ match_guid: 'm-three', map_name: 'Champions Field', low_fives: 2, high_fives: 1 });
+    const calls = mockFetch([noFives, twoFives, threeFives]);
+
+    const { container } = await mount(<HistoryView />);
+    const sortSelect = container.querySelector<HTMLSelectElement>('#history-sort')!;
+    const options = Array.from(sortSelect.options).map((o) => o.value);
+    expect(options).toContain('fives-desc');
+
+    sortSelect.value = 'fives-desc';
+    await act(async () => {
+      sortSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await flush();
+
+    const lastMatchCall = [...calls].reverse().find((c) => c.startsWith('GET /api/matches?'))!;
+    expect(lastMatchCall).toContain('sort_by=fives');
+    expect(lastMatchCall).toContain('sort_dir=desc');
+    expect(rows(container).map((r) => r.dataset.guid)).toEqual(['m-three', 'm-two', 'm-none']);
+  });
 });

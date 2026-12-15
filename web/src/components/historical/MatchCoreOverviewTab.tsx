@@ -1,9 +1,10 @@
 import React from 'react';
 import { useDashboard } from '../../context/DashboardContext';
-import { ReplayPlayerStats } from '../../types/api';
+import { FivesEvent, ReplayPlayerStats } from '../../types/api';
+import { FivesEventChip, playerFivesOf } from '../common/FivesBadges';
 import { PlatformBadge } from '../common/PlatformBadge';
-import { MvpChip } from '../common/ui';
-import { formatMmr, shortRank } from '../../utils/broadcast';
+import { MvpChip, SectionLabel } from '../common/ui';
+import { formatMmr, onlineIdOf, shortRank } from '../../utils/broadcast';
 import { STAT_LABEL_CLASS } from '../../utils/statColors';
 
 interface MatchCoreOverviewTabProps {
@@ -14,6 +15,8 @@ interface MatchCoreOverviewTabProps {
   inspectedPlayerId?: string;
   displayPlayerName: (p: ReplayPlayerStats) => string;
   onPlayerClick?: (playerId: string, playerName?: string) => void;
+  fivesEvents?: FivesEvent[];
+  onJumpToEvent?: (seekSeconds: number, event: FivesEvent) => void;
 }
 
 export const TelemetryPendingBanner: React.FC = () => (
@@ -23,7 +26,7 @@ export const TelemetryPendingBanner: React.FC = () => (
 );
 
 const CORE_GRID_COLS =
-  'grid-cols-[minmax(170px,1.6fr)_68px_minmax(88px,0.85fr)_minmax(84px,1.25fr)_repeat(7,minmax(62px,1fr))] gap-x-2.5';
+  'grid-cols-[minmax(160px,1.5fr)_64px_minmax(96px,0.85fr)_minmax(76px,1.1fr)_repeat(7,minmax(56px,0.9fr))_46px_46px] gap-x-2';
 
 export const MatchCoreOverviewTab: React.FC<MatchCoreOverviewTabProps> = ({
   players,
@@ -33,6 +36,8 @@ export const MatchCoreOverviewTab: React.FC<MatchCoreOverviewTabProps> = ({
   inspectedPlayerId,
   displayPlayerName,
   onPlayerClick,
+  fivesEvents = [],
+  onJumpToEvent,
 }) => {
   const { platformDisplay } = useDashboard();
   const isInspected = (p: ReplayPlayerStats) => {
@@ -60,6 +65,8 @@ export const MatchCoreOverviewTab: React.FC<MatchCoreOverviewTabProps> = ({
     const totSh = sum((p) => p.shots || 0);
     const totD = sum((p) => p.demo?.inflicted ?? p.demos ?? 0);
     const totTk = sum((p) => p.demo?.taken ?? 0);
+    const totLf = sum((p) => playerFivesOf(p).lowFives);
+    const totHf = sum((p) => playerFivesOf(p).highFives);
     const shPct = totSh > 0 ? Math.round((totG / totSh) * 100) : 0;
 
     return (
@@ -72,12 +79,18 @@ export const MatchCoreOverviewTab: React.FC<MatchCoreOverviewTabProps> = ({
           const inspected = isInspected(p);
           const demosInflicted = p.demo?.inflicted ?? p.demos ?? 0;
           const demosTaken = p.demo?.taken ?? 0;
-          const rankLabel = shortRank(
+          const { lowFives, highFives } = playerFivesOf(p);
+          const rawRankLabel = shortRank(
             p.rank_name || p.rank?.name || p.short_rank || p.rank?.short_rank,
             p.division ?? p.rank?.division,
             p.short_rank || p.rank?.short_rank,
             p.tier ?? p.rank?.tier,
           );
+          const isUnranked =
+            !rawRankLabel ||
+            rawRankLabel === '—' ||
+            rawRankLabel.toUpperCase() === 'UNRANKED';
+          const rankLabel = isUnranked ? '—' : rawRankLabel;
 
           return (
             <div
@@ -115,7 +128,10 @@ export const MatchCoreOverviewTab: React.FC<MatchCoreOverviewTabProps> = ({
                 {isMvp && <MvpChip />}
               </div>
               <span className={`text-right ${p.mmr ? STAT_LABEL_CLASS.mmr : 'text-faint'}`}>{formatMmr(p.mmr)}</span>
-              <span title={rankLabel} className={`pl-2 text-sm truncate ${rankLabel && rankLabel !== '—' ? STAT_LABEL_CLASS.rank : 'text-faint'}`}>
+              <span
+                title={isUnranked ? 'Unranked' : rankLabel}
+                className={`pl-2 text-sm truncate ${!isUnranked ? STAT_LABEL_CLASS.rank : 'text-faint'}`}
+              >
                 {rankLabel}
               </span>
               <span className={`text-right ${STAT_LABEL_CLASS.score}`}>{p.score || 0}</span>
@@ -126,6 +142,18 @@ export const MatchCoreOverviewTab: React.FC<MatchCoreOverviewTabProps> = ({
               <span className={`text-right ${pShPct > 0 ? STAT_LABEL_CLASS.shotpct : 'text-faint'}`}>{pShPct}%</span>
               <span className={`text-right ${demosInflicted ? STAT_LABEL_CLASS.demos : 'text-faint'}`}>{demosInflicted}</span>
               <span className={`text-right ${demosTaken ? STAT_LABEL_CLASS.demod : 'text-faint'}`}>{demosTaken}</span>
+              <span
+                title="Low Fives"
+                className={`text-right ${lowFives ? STAT_LABEL_CLASS.boost : 'text-faint'}`}
+              >
+                {lowFives}
+              </span>
+              <span
+                title="High Fives"
+                className={`text-right ${highFives ? STAT_LABEL_CLASS.rank : 'text-faint'}`}
+              >
+                {highFives}
+              </span>
             </div>
           );
         })}
@@ -149,6 +177,18 @@ export const MatchCoreOverviewTab: React.FC<MatchCoreOverviewTabProps> = ({
           <span title="Team average" className={`text-right ${STAT_LABEL_CLASS.shotpct}`}>{shPct}%</span>
           <span title="Team total" className={`text-right ${STAT_LABEL_CLASS.demos}`}>{totD}</span>
           <span title="Team total" className={`text-right ${STAT_LABEL_CLASS.demod}`}>{totTk}</span>
+          <span
+            title="Team total Low Fives"
+            className={`text-right ${totLf ? STAT_LABEL_CLASS.boost : 'text-faint'}`}
+          >
+            {totLf}
+          </span>
+          <span
+            title="Team total High Fives"
+            className={`text-right ${totHf ? STAT_LABEL_CLASS.rank : 'text-faint'}`}
+          >
+            {totHf}
+          </span>
         </div>
       </div>
     );
@@ -167,24 +207,62 @@ export const MatchCoreOverviewTab: React.FC<MatchCoreOverviewTabProps> = ({
           tabIndex={0}
           className="t-bg-panel bg-panel t-border border border-line p-4 overflow-x-auto"
         >
-          <div className="min-w-[920px]">
+          <div className="min-w-[1000px]">
             <div
-              className={`grid ${CORE_GRID_COLS} text-sm font-extrabold t-text-muted text-muted pb-2 border-b t-border border-line uppercase`}
+              className={`grid ${CORE_GRID_COLS} px-2 text-sm font-extrabold t-text-muted text-muted pb-2 border-b t-border border-line uppercase`}
             >
-              <span>PLAYER</span>
-              <span className={`text-right ${STAT_LABEL_CLASS.mmr}`}>MMR</span>
-              <span className={`pl-2 ${STAT_LABEL_CLASS.rank}`}>RANK · DIV</span>
-              <span className={`text-right ${STAT_LABEL_CLASS.score}`}>SCORE</span>
-              <span className={`text-right ${STAT_LABEL_CLASS.goals}`}>GOALS</span>
-              <span className={`text-right ${STAT_LABEL_CLASS.assists}`}>ASSISTS</span>
-              <span className={`text-right ${STAT_LABEL_CLASS.saves}`}>SAVES</span>
-              <span className={`text-right ${STAT_LABEL_CLASS.shots}`}>SHOTS</span>
-              <span className={`text-right ${STAT_LABEL_CLASS.shotpct}`}>SHOT %</span>
-              <span className={`text-right ${STAT_LABEL_CLASS.demos}`}>DEMOS</span>
-              <span className={`text-right ${STAT_LABEL_CLASS.demod}`}>DEMO&apos;D</span>
+              <span className="whitespace-nowrap">PLAYER</span>
+              <span className={`text-right whitespace-nowrap ${STAT_LABEL_CLASS.mmr}`}>MMR</span>
+              <span className={`pl-2 whitespace-nowrap ${STAT_LABEL_CLASS.rank}`}>RANK · DIV</span>
+              <span className={`text-right whitespace-nowrap ${STAT_LABEL_CLASS.score}`}>SCORE</span>
+              <span className={`text-right whitespace-nowrap ${STAT_LABEL_CLASS.goals}`}>GOALS</span>
+              <span className={`text-right whitespace-nowrap ${STAT_LABEL_CLASS.assists}`}>ASSISTS</span>
+              <span className={`text-right whitespace-nowrap ${STAT_LABEL_CLASS.saves}`}>SAVES</span>
+              <span className={`text-right whitespace-nowrap ${STAT_LABEL_CLASS.shots}`}>SHOTS</span>
+              <span className={`text-right whitespace-nowrap ${STAT_LABEL_CLASS.shotpct}`}>SHOT %</span>
+              <span className={`text-right whitespace-nowrap ${STAT_LABEL_CLASS.demos}`}>DEMOS</span>
+              <span className={`text-right whitespace-nowrap ${STAT_LABEL_CLASS.demod}`}>DEMO&apos;D</span>
+              <span className={`text-right whitespace-nowrap ${STAT_LABEL_CLASS.boost}`} title="Low Fives (goal celebration bumps)">
+                LF
+              </span>
+              <span className={`text-right whitespace-nowrap ${STAT_LABEL_CLASS.rank}`} title="High Fives (aerial goal celebrations)">
+                HF
+              </span>
             </div>
             {renderCoreTeamSection(bluePlayers, 'BLUE TEAM', true)}
             {renderCoreTeamSection(orangePlayers, 'ORANGE TEAM', false)}
+          </div>
+        </div>
+      )}
+
+      {fivesEvents.length > 0 && onJumpToEvent && (
+        <div
+          data-testid="match-fives-events"
+          className="t-bg-panel bg-panel t-border border border-line p-4 flex flex-col gap-2.5"
+        >
+          <SectionLabel>
+            CELEBRATION EVENTS ({fivesEvents.length}) · CLICK TO JUMP IN 3D REPLAY
+          </SectionLabel>
+          <div className="flex flex-wrap items-center gap-2">
+            {fivesEvents.map((ev, idx) => {
+              const evOnlineId = onlineIdOf(ev.player_id);
+              const evName = (ev.player_name || '').trim().toLowerCase();
+              const matched = players.find((p) => {
+                const pOnlineId = onlineIdOf(p.online_id);
+                return (
+                  (Boolean(evOnlineId) && evOnlineId !== '0' && pOnlineId === evOnlineId) ||
+                  (Boolean(evName) && p.name.trim().toLowerCase() === evName)
+                );
+              });
+              return (
+                <FivesEventChip
+                  key={`${ev.type}-${ev.frame}-${ev.player_name}-${idx}`}
+                  event={ev}
+                  displayName={matched ? displayPlayerName(matched) : ev.player_name}
+                  onJump={onJumpToEvent}
+                />
+              );
+            })}
           </div>
         </div>
       )}

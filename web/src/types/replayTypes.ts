@@ -2,6 +2,8 @@
 // Comprehensive Ballchasing Telemetry & Historical Replay Models (SPEC-01)
 // ============================================================================
 
+import type { FivesEvent } from '../contracts/generated_dto';
+
 export interface CameraSettings {
   fov: number;
   height: number;
@@ -31,6 +33,8 @@ export interface CoreStats {
   crossbar_hits?: number;
   bicycle_hits?: number;
   juggle_hits?: number;
+  low_fives?: number;
+  high_fives?: number;
 }
 
 export interface BoostStats {
@@ -242,6 +246,8 @@ export interface ReplayPlayerStats {
   saves: number;
   shots: number;
   demos: number;
+  low_fives?: number;
+  high_fives?: number;
   is_bot?: boolean;
   is_local?: boolean;
   car_id?: number;
@@ -274,6 +280,10 @@ export interface ReplayMatchStats {
   overtime: boolean;
   date: string;
   players: ReplayPlayerStats[];
+  low_fives?: number;
+  high_fives?: number;
+  fives_parsed?: boolean;
+  fives_events?: FivesEvent[];
   ballchasing_id?: string;
   ballchasing_url?: string;
   raw_json?: string;
@@ -305,6 +315,10 @@ export interface HistoricalMatchRecord {
   result?: 'victory' | 'defeat' | 'draw' | 'unknown' | '';
   stats_sync_status?: string;
   stats_retry_count?: number;
+  low_fives?: number;
+  high_fives?: number;
+  fives_parsed?: boolean;
+  fives_events?: FivesEvent[];
 }
 
 export interface MatchesResponse {

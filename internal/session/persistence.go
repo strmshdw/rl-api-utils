@@ -264,9 +264,16 @@ func (s *SessionTracker) ListSessions(ctx context.Context, limit, offset int) ([
 	}
 
 	for _, resp := range out {
-		resp.MostPlayedPlaylist, resp.ForStats, resp.AgainstStats = computeSessionDerivedStatsWithCache(
-			resp.Playlists, resp.Matches, resp.LocalPlayerIDs, store, cachedLocalIDs, histByGUID, memTelemetry,
+		derived := computeSessionDerivedStatsWithCache(
+			resp.Playlists, resp.Matches, resp.LocalPlayerIDs, store, cachedLocalIDs, histByGUID, memTelemetry, nil,
 		)
+		resp.MostPlayedPlaylist = derived.mostPlayed
+		resp.ForStats = derived.forStats
+		resp.AgainstStats = derived.againstStats
+		resp.PartyTeammates = derived.partyTeammates
+		resp.LocalRanks = derived.localRanks
+		resp.TotalLowFives = derived.totalLowFives
+		resp.TotalHighFives = derived.totalHighFives
 	}
 	return out, total, nil
 }
@@ -315,9 +322,16 @@ func SessionResponseFromRecord(rec *storage.SessionRecord, continueWindow time.D
 	if err != nil {
 		return nil, err
 	}
-	resp.MostPlayedPlaylist, resp.ForStats, resp.AgainstStats = computeSessionDerivedStats(
-		resp.Playlists, resp.Matches, resp.LocalPlayerIDs, nil,
+	derived := computeSessionDerivedStats(
+		resp.Playlists, resp.Matches, resp.LocalPlayerIDs, nil, nil,
 	)
+	resp.MostPlayedPlaylist = derived.mostPlayed
+	resp.ForStats = derived.forStats
+	resp.AgainstStats = derived.againstStats
+	resp.PartyTeammates = derived.partyTeammates
+	resp.LocalRanks = derived.localRanks
+	resp.TotalLowFives = derived.totalLowFives
+	resp.TotalHighFives = derived.totalHighFives
 	return resp, nil
 }
 
@@ -331,9 +345,16 @@ func (s *SessionTracker) sessionResponseFromRecord(rec *storage.SessionRecord, c
 	memTelemetry := s.cloneReplayTelemetryLocked()
 	s.mu.RUnlock()
 
-	resp.MostPlayedPlaylist, resp.ForStats, resp.AgainstStats = computeSessionDerivedStatsWithCache(
-		resp.Playlists, resp.Matches, resp.LocalPlayerIDs, store, nil, nil, memTelemetry,
+	derived := computeSessionDerivedStatsWithCache(
+		resp.Playlists, resp.Matches, resp.LocalPlayerIDs, store, nil, nil, memTelemetry, nil,
 	)
+	resp.MostPlayedPlaylist = derived.mostPlayed
+	resp.ForStats = derived.forStats
+	resp.AgainstStats = derived.againstStats
+	resp.PartyTeammates = derived.partyTeammates
+	resp.LocalRanks = derived.localRanks
+	resp.TotalLowFives = derived.totalLowFives
+	resp.TotalHighFives = derived.totalHighFives
 	return resp, nil
 }
 
