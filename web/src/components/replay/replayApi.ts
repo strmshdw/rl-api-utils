@@ -1,4 +1,23 @@
+import type {
+  FivesEvent,
+  HistoricalMatchRecord,
+  MatchFivesPayload,
+  MatchPlayerFivesInput,
+} from '../../types/api';
+
 export type ReplaySource = 'local' | 'cache' | 'ballchasing' | 'unavailable';
+
+export interface MatchFivesResponse {
+  status: string;
+  match_guid: string;
+  low_fives: number;
+  high_fives: number;
+  fives_parsed: boolean;
+  fives_events: FivesEvent[];
+  players_updated: number;
+  players?: MatchPlayerFivesInput[];
+  match?: HistoricalMatchRecord;
+}
 
 export type ReplayAvailabilityReason =
   | ''
@@ -92,6 +111,34 @@ export function buildReplayStatusUrl(matchGuid: string, lookup = false): string 
 export function buildReplayFileUrl(matchGuid: string, download = false): string {
   const base = `/api/matches/${encodeURIComponent(matchGuid)}/replay`;
   return download ? `${base}?download=1` : base;
+}
+
+export function buildMatchFivesUrl(matchGuid: string): string {
+  return `/api/matches/${encodeURIComponent(matchGuid)}/fives`;
+}
+
+/**
+ * Idempotently pushes Low Five & High Five counts/events parsed by the 3D Replay Viewer
+ * back to the RL-Sync daemon. Returns `null` on non-fatal errors so replay playback is never disrupted.
+ */
+export async function postMatchFives(
+  matchGuid: string,
+  payload: MatchFivesPayload,
+  options?: { signal?: AbortSignal },
+): Promise<MatchFivesResponse | null> {
+  if (!matchGuid.trim()) return null;
+  try {
+    const res = await fetch(buildMatchFivesUrl(matchGuid), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: options?.signal,
+    });
+    if (!res || !res.ok) return null;
+    return (await res.json()) as MatchFivesResponse;
+  } catch {
+    return null;
+  }
 }
 
 function parseRetryAfter(res: Response, bodyRetry?: unknown): number | undefined {

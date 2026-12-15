@@ -119,6 +119,12 @@ func hydrateSQLiteFromPayload(ctx context.Context, s *SQLiteStore, p *jsonStateP
 		if ulSt == "" {
 			ulSt = UploadPending
 		}
+		fivesParsedInt := 0
+		if m.FivesParsed {
+			fivesParsedInt = 1
+		} else if m.FivesParseFailed {
+			fivesParsedInt = -1
+		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT OR REPLACE INTO matches (
 				match_guid, record_start_timestamp, map_name, playlist, replay_url,
@@ -127,14 +133,16 @@ func hydrateSQLiteFromPayload(ctx context.Context, s *SQLiteStore, p *jsonStateP
 				blue_score, orange_score, winner_team, replay_stats_json, synced_at,
 				stats_sync_status, stats_retry_count,
 				replay_name, replay_date_key, daily_game_num, game_mode, session_id, ballchasing_group_id,
+				low_fives, high_fives, fives_parsed, fives_events_json,
 				created_at, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
 			guid, m.RecordStartTimestamp, m.MapName, m.Playlist, m.ReplayURL,
 			string(dlSt), m.LocalFilePath, nullableTimeUnix(m.DownloadedAt), string(ulSt),
 			m.BallchasingID, m.BallchasingURL, nullableTimeUnix(m.UploadedAt), m.RetryCount, m.LastError,
 			m.BlueScore, m.OrangeScore, nullableIntPtr(m.WinnerTeam), m.ReplayStatsJSON, nullableTimeUnix(m.SyncedAt),
 			string(syncSt), m.StatsRetryCount,
 			m.ReplayName, m.ReplayDateKey, m.DailyGameNum, m.GameMode, m.SessionID, m.BallchasingGroupID,
+			m.LowFives, m.HighFives, fivesParsedInt, marshalFivesEventsJSON(m.FivesEvents),
 			m.CreatedAt.Unix(), m.UpdatedAt.Unix(),
 		); err != nil {
 			return fmt.Errorf("hydrate match %s: %w", guid, err)
@@ -249,10 +257,10 @@ func hydrateSQLiteFromPayload(ctx context.Context, s *SQLiteStore, p *jsonStateP
 			if _, err := tx.ExecContext(ctx, `
 				INSERT OR REPLACE INTO match_players (
 					match_guid, player_id, team_num, is_local, won,
-					score, goals, assists, saves, shots, demos, car_name, stats_json
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+					score, goals, assists, saves, shots, demos, low_fives, high_fives, car_name, stats_json
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
 				effGUID, mp.PlayerID, mp.TeamNum, isLoc, wonVal,
-				mp.Score, mp.Goals, mp.Assists, mp.Saves, mp.Shots, mp.Demos, mp.CarName, mp.StatsJSON,
+				mp.Score, mp.Goals, mp.Assists, mp.Saves, mp.Shots, mp.Demos, mp.LowFives, mp.HighFives, mp.CarName, mp.StatsJSON,
 			); err != nil {
 				return fmt.Errorf("hydrate match_player %s/%s: %w", effGUID, mp.PlayerID, err)
 			}
@@ -462,7 +470,7 @@ func dumpSQLiteToPayload(ctx context.Context, s *SQLiteStore) (*jsonStatePayload
 		}
 	}
 
-	if rows, err := s.db.QueryContext(ctx, `SELECT match_guid, player_id, team_num, is_local, won, score, goals, assists, saves, shots, demos, car_name, stats_json FROM match_players ORDER BY match_guid ASC, team_num ASC, score DESC;`); err != nil {
+	if rows, err := s.db.QueryContext(ctx, `SELECT match_guid, player_id, team_num, is_local, won, score, goals, assists, saves, shots, demos, low_fives, high_fives, car_name, stats_json FROM match_players ORDER BY match_guid ASC, team_num ASC, score DESC;`); err != nil {
 		return nil, err
 	} else {
 		mps := make(map[string][]*MatchPlayerRecord)
@@ -470,7 +478,7 @@ func dumpSQLiteToPayload(ctx context.Context, s *SQLiteStore) (*jsonStatePayload
 			var mp MatchPlayerRecord
 			var isLoc int
 			var wonVal sql.NullInt64
-			if err := rows.Scan(&mp.MatchGUID, &mp.PlayerID, &mp.TeamNum, &isLoc, &wonVal, &mp.Score, &mp.Goals, &mp.Assists, &mp.Saves, &mp.Shots, &mp.Demos, &mp.CarName, &mp.StatsJSON); err != nil {
+			if err := rows.Scan(&mp.MatchGUID, &mp.PlayerID, &mp.TeamNum, &isLoc, &wonVal, &mp.Score, &mp.Goals, &mp.Assists, &mp.Saves, &mp.Shots, &mp.Demos, &mp.LowFives, &mp.HighFives, &mp.CarName, &mp.StatsJSON); err != nil {
 				_ = rows.Close()
 				return nil, err
 			}

@@ -213,6 +213,16 @@ func (a *RoleStatsAccumulator) AddPlayerBoxAndTelemetry(score, goals, assists, s
 	a.Summary.TotalDemosInflicted += demosInflicted
 }
 
+// AddPlayerFives accumulates Low Five and High Five counts for a match participation row.
+func (a *RoleStatsAccumulator) AddPlayerFives(lowFives, highFives int) {
+	if lowFives > 0 {
+		a.Summary.TotalLowFives += lowFives
+	}
+	if highFives > 0 {
+		a.Summary.TotalHighFives += highFives
+	}
+}
+
 // Finalize computes all per-game averages and win rates, applying fallbackWins/fallbackLosses if higher than recorded match rows.
 func (a *RoleStatsAccumulator) Finalize(fallbackWins, fallbackLosses int) *PlayerRoleStatsSummary {
 	if fallbackWins+fallbackLosses > a.Summary.Games {

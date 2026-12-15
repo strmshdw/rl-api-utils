@@ -41,6 +41,8 @@ type CoreStats struct {
 	CrossbarHits       int     `json:"crossbar_hits"`
 	BicycleHits        int     `json:"bicycle_hits"`
 	JuggleHits         int     `json:"juggle_hits"`
+	LowFives           int     `json:"low_fives"`
+	HighFives          int     `json:"high_fives"`
 }
 
 // BoostStats captures boost economy, steals, and distribution metrics.

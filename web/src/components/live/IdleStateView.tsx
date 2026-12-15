@@ -22,6 +22,7 @@ import {
 } from '../../utils/broadcast';
 import { formatDuration } from '../../utils/formatters';
 import { TeamBoxScore, sessionMatchRows } from '../common/BoxScore';
+import { FivesCountBadges, matchFivesOf } from '../common/FivesBadges';
 import { EmptyLine, GhostButton, SectionLabel, StatusDot } from '../common/ui';
 import { PlaylistRows, SessionForAgainstTable, SessionKpiStrip } from '../session/SessionKpis';
 import { ContinueSessionBanner } from '../session/SessionView';
@@ -52,6 +53,7 @@ const LastMatch: React.FC<{
 }> = ({ match, onShowSession, onInspectPlayer, onOpenMatchTelemetry }) => {
   const outcome = outcomeOf(match.result);
   const localTeam = localTeamOf(match);
+  const fives = matchFivesOf(match);
   const mvp = findMvp(match.players || [], match.winner_team, match.blue_score, match.orange_score);
   const winner =
     match.winner_team ??
@@ -67,6 +69,7 @@ const LastMatch: React.FC<{
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SectionLabel>LAST MATCH · {formatAgo(match.ended_at)}</SectionLabel>
         <div className="flex flex-wrap items-center gap-3">
+          <FivesCountBadges lowFives={fives.lowFives} highFives={fives.highFives} compact />
           <button
             type="button"
             data-testid="last-match-watch-replay-btn"

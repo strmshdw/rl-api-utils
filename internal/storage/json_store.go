@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/dank/rl-api-utils/internal/contracts"
 )
 
 // JSONStore implements StateStore using an atomic JSON snapshot file backed by an isolated in-memory SQLite engine.
@@ -216,6 +218,8 @@ func (s *JSONStore) GetScopedPlayerMatchups(ctx context.Context, playerID string
 	})
 }
 
+// SyncReplayStats delegates to the backing SQLite engine (including projecting any pre-existing
+// fives_events_json onto newly inserted match_players) and atomically snapshots the JSON file.
 func (s *JSONStore) SyncReplayStats(ctx context.Context, stats *ReplayMatchStats) error {
 	return s.withWrite(func() error { return s.inner.SyncReplayStats(ctx, stats) })
 }
@@ -370,4 +374,28 @@ func (s *JSONStore) UpdateMatchBallchasingLink(ctx context.Context, matchGUID, b
 	return s.withWrite(func() error {
 		return s.inner.UpdateMatchBallchasingLink(ctx, matchGUID, ballchasingID, ballchasingURL)
 	})
+}
+
+func (s *JSONStore) SaveMatchFives(ctx context.Context, matchGUID string, payload *contracts.MatchFivesPayload) (*MatchFivesUpdateResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil, ErrStoreClosed
+	}
+	res, err := s.inner.SaveMatchFives(ctx, matchGUID, payload)
+	if err != nil {
+		return nil, err
+	}
+	if saveErr := s.saveLocked(); saveErr != nil {
+		return nil, saveErr
+	}
+	return res, nil
+}
+
+func (s *JSONStore) MarkMatchFivesParseError(ctx context.Context, matchGUID string) error {
+	return s.withWrite(func() error { return s.inner.MarkMatchFivesParseError(ctx, matchGUID) })
+}
+
+func (s *JSONStore) ListMatchesPendingFives(ctx context.Context, limit int) ([]*MatchRecord, error) {
+	return withRead(s, func() ([]*MatchRecord, error) { return s.inner.ListMatchesPendingFives(ctx, limit) })
 }

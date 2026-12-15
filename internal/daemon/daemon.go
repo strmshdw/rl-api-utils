@@ -15,6 +15,7 @@ import (
 
 	"github.com/dank/rl-api-utils/internal/ballchasing"
 	"github.com/dank/rl-api-utils/internal/config"
+	"github.com/dank/rl-api-utils/internal/contracts"
 	"github.com/dank/rl-api-utils/internal/playertrack"
 	"github.com/dank/rl-api-utils/internal/session"
 	"github.com/dank/rl-api-utils/internal/statsapi"
@@ -51,6 +52,12 @@ type MatchRetrier interface {
 type ReplayFetcher interface {
 	DownloadReplayFile(ctx context.Context, replayID, destPath string) (int64, error)
 	FindReplayByMetadata(ctx context.Context, q ballchasing.ReplaySearchQuery) (*ballchasing.ReplayItem, error)
+}
+
+// ReplayFivesExtractor extracts Low Five and High Five counts and celebration events from a .replay file.
+// Satisfied by *replayfives.Extractor without coupling unit tests to the WASM runtime.
+type ReplayFivesExtractor interface {
+	ExtractFile(ctx context.Context, filePath string) (*contracts.MatchFivesPayload, error)
 }
 
 // ReplaySyncStatus describes the live or most recent PsyNet replay download/upload sync cycle.
@@ -94,6 +101,7 @@ type Daemon struct {
 	stateStore         storage.StateStore
 	historySyncer      *syncer.BallchasingHistorySyncer
 	ballchasingClient  ReplayFetcher
+	fivesExtractor     ReplayFivesExtractor
 	webHandler         http.Handler
 	manualTrigger      chan syncTriggerReq
 	gameProcessRunning func() bool
@@ -105,6 +113,11 @@ type Daemon struct {
 	replayInFlight  map[string]*replayDownloadCall
 	replayLinkMu    sync.RWMutex
 	replayLinkCache map[string]resolvedBallchasingLink
+	fivesFlightMu   sync.Mutex
+	fivesInFlight   map[string]struct{}
+
+	fivesBackfillThrottleIdle   time.Duration
+	fivesBackfillThrottleActive time.Duration
 
 	mu                    sync.Mutex
 	ctx                   context.Context
@@ -194,6 +207,13 @@ func WithHistorySyncer(s *syncer.BallchasingHistorySyncer) Option {
 func WithBallchasingClient(client ReplayFetcher) Option {
 	return func(d *Daemon) {
 		d.ballchasingClient = client
+	}
+}
+
+// WithFivesExtractor attaches an optional Low Five / High Five replay extractor for async serve & startup backfill.
+func WithFivesExtractor(extractor ReplayFivesExtractor) Option {
+	return func(d *Daemon) {
+		d.fivesExtractor = extractor
 	}
 }
 
@@ -453,6 +473,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	if !d.cfg.Sync.Once {
 		d.startStatsListener(ctx)
 		d.startHTTPServer(ctx)
+		d.startFivesBackfill(ctx)
 		d.prevGameActive = d.isGameActive()
 	}
 

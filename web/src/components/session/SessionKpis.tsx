@@ -17,6 +17,7 @@ import {
 } from '../../utils/broadcast';
 import { PlayerRoleStatsSummary } from '../../types/api';
 import { PANEL_LABEL, RecordCells } from '../common/ui';
+import { FivesCountBadges } from '../common/FivesBadges';
 import { Sparkline } from '../common/Sparkline';
 import { StatMode, useDashboard } from '../../context/DashboardContext';
 import { STAT_LABEL_CLASS } from '../../utils/statColors';
@@ -184,6 +185,12 @@ export const SessionForAgainstTable: React.FC<{
 
   const forStats = session?.for_stats ?? emptyRoleStats(games, wins, losses);
   const againstStats = session?.against_stats ?? emptyRoleStats(games, losses, wins);
+  const sessionLowFives =
+    session?.total_low_fives ??
+    (session?.matches ?? []).reduce((acc, m) => acc + (m.low_fives || 0), 0);
+  const sessionHighFives =
+    session?.total_high_fives ??
+    (session?.matches ?? []).reduce((acc, m) => acc + (m.high_fives || 0), 0);
 
   const fmtVal = (synced: boolean, avgVal: number, totVal: number, decimals = 1) => {
     if (games === 0 || !synced) return '—';
@@ -264,6 +271,14 @@ export const SessionForAgainstTable: React.FC<{
             {isAvg ? 'SHOWING PER-GAME AVERAGES' : 'SHOWING CUMULATIVE TOTALS'}
           </span>
         </div>
+        {(sessionLowFives > 0 || sessionHighFives > 0) && (
+          <div data-testid="session-fives-summary" className="flex items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-muted">
+              CELEBRATIONS
+            </span>
+            <FivesCountBadges lowFives={sessionLowFives} highFives={sessionHighFives} compact />
+          </div>
+        )}
       </div>
 
       <div

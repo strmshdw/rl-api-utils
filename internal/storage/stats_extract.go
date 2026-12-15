@@ -127,6 +127,16 @@ func PopulatePlayerSummaryComputedFields(sRec *PlayerSummary) {
 	sRec.OpponentWins = sRec.TotalWinsAsOpponent
 	sRec.OpponentLosses = sRec.TotalLossesAsOpponent
 	sRec.EncountersCount = sRec.TotalMatches
+	sRec.TotalLowFives = 0
+	sRec.TotalHighFives = 0
+	if sRec.WithYouStats != nil {
+		sRec.TotalLowFives += sRec.WithYouStats.TotalLowFives
+		sRec.TotalHighFives += sRec.WithYouStats.TotalHighFives
+	}
+	if sRec.AgainstYouStats != nil {
+		sRec.TotalLowFives += sRec.AgainstYouStats.TotalLowFives
+		sRec.TotalHighFives += sRec.AgainstYouStats.TotalHighFives
+	}
 	sRec.RelationshipTag = ComputeRelationshipTag(
 		sRec.TotalWinsAsTeammate,
 		sRec.TotalLossesAsTeammate,
@@ -329,6 +339,30 @@ func SortAndPaginatePlayerSummaries(matching []*PlayerSummary, filter PlayerDire
 				}
 				return nA > nB
 			}
+		case "fives":
+			if lt, ok := cmpInt(a.TotalLowFives+a.TotalHighFives, b.TotalLowFives+b.TotalHighFives); ok {
+				return lt
+			}
+			if lt, ok := cmpInt(a.TotalHighFives, b.TotalHighFives); ok {
+				return lt
+			}
+			if lt, ok := cmpInt(a.TotalLowFives, b.TotalLowFives); ok {
+				return lt
+			}
+		case "low_fives":
+			if lt, ok := cmpInt(a.TotalLowFives, b.TotalLowFives); ok {
+				return lt
+			}
+			if lt, ok := cmpInt(a.TotalHighFives, b.TotalHighFives); ok {
+				return lt
+			}
+		case "high_fives":
+			if lt, ok := cmpInt(a.TotalHighFives, b.TotalHighFives); ok {
+				return lt
+			}
+			if lt, ok := cmpInt(a.TotalLowFives, b.TotalLowFives); ok {
+				return lt
+			}
 		}
 		if !a.LastSeenAt.Equal(b.LastSeenAt) {
 			if isAsc {
@@ -380,7 +414,7 @@ func sortMatchItems[T any](items []T, sortBy, sortDir string, metricFn func(T, s
 	})
 }
 
-func playerStatMetric(score, goals, assists, saves, shots, demos int, st *ReplayMatchStats, ts int64, sortKey string) float64 {
+func playerStatMetric(score, goals, assists, saves, shots, demos, lowFives, highFives int, st *ReplayMatchStats, ts int64, sortKey string) float64 {
 	switch sortKey {
 	case "score", "pts", "points":
 		return float64(score)
@@ -394,6 +428,12 @@ func playerStatMetric(score, goals, assists, saves, shots, demos int, st *Replay
 		return float64(shots)
 	case "demos", "demos_inflicted":
 		return float64(demos)
+	case "fives":
+		return float64(lowFives + highFives)
+	case "low_fives":
+		return float64(lowFives)
+	case "high_fives":
+		return float64(highFives)
 	case "duration":
 		if st != nil {
 			return float64(st.Duration)
@@ -412,13 +452,13 @@ func SortHistoricalMatches(records []*HistoricalMatchRecord, sortBy, sortDir str
 				return 0
 			}
 			if lp := localStatsByGUID[r.MatchGUID]; lp != nil {
-				return playerStatMetric(lp.Score, lp.Goals, lp.Assists, lp.Saves, lp.Shots, lp.Demos, r.Stats, r.RecordStartTimestamp, key)
+				return playerStatMetric(lp.Score, lp.Goals, lp.Assists, lp.Saves, lp.Shots, lp.Demos, r.LowFives, r.HighFives, r.Stats, r.RecordStartTimestamp, key)
 			}
 			if r.Stats != nil && len(r.Stats.Players) > 0 {
 				p := r.Stats.Players[0]
-				return playerStatMetric(p.Score, p.Goals, p.Assists, p.Saves, p.Shots, p.Demos, r.Stats, r.RecordStartTimestamp, key)
+				return playerStatMetric(p.Score, p.Goals, p.Assists, p.Saves, p.Shots, p.Demos, r.LowFives, r.HighFives, r.Stats, r.RecordStartTimestamp, key)
 			}
-			return playerStatMetric(0, 0, 0, 0, 0, 0, r.Stats, r.RecordStartTimestamp, key)
+			return playerStatMetric(0, 0, 0, 0, 0, 0, r.LowFives, r.HighFives, r.Stats, r.RecordStartTimestamp, key)
 		},
 		func(r *HistoricalMatchRecord) int64 { return r.RecordStartTimestamp },
 		func(r *HistoricalMatchRecord) string { return r.MatchGUID },
@@ -432,7 +472,7 @@ func SortPlayerMatchDetails(details []*PlayerMatchDetail, sortBy, sortDir string
 			if d == nil {
 				return 0
 			}
-			return playerStatMetric(d.PlayerStats.Score, d.PlayerStats.Goals, d.PlayerStats.Assists, d.PlayerStats.Saves, d.PlayerStats.Shots, d.PlayerStats.Demos, d.Stats, d.RecordStartTimestamp, key)
+			return playerStatMetric(d.PlayerStats.Score, d.PlayerStats.Goals, d.PlayerStats.Assists, d.PlayerStats.Saves, d.PlayerStats.Shots, d.PlayerStats.Demos, d.PlayerStats.LowFives, d.PlayerStats.HighFives, d.Stats, d.RecordStartTimestamp, key)
 		},
 		func(d *PlayerMatchDetail) int64 { return d.RecordStartTimestamp },
 		func(d *PlayerMatchDetail) string { return d.MatchGUID },

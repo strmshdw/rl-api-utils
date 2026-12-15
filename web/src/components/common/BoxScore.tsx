@@ -1,6 +1,7 @@
 import React from 'react';
 import { useDashboard } from '../../context/DashboardContext';
 import { PlatformBadge } from './PlatformBadge';
+import { FivesCountBadges } from './FivesBadges';
 import { MvpChip, COLUMN_HEADER } from './ui';
 import { SessionMatchDetail } from '../../types/api';
 import {
@@ -36,6 +37,8 @@ export interface BoxScoreRow {
   saves: number;
   shots: number;
   demos: number;
+  lowFives?: number;
+  highFives?: number;
   /** Head-to-head record with/against the local player. */
   h2h?: { wins: number; losses: number };
 }
@@ -104,14 +107,16 @@ export function sessionMatchRows(match: SessionMatchDetail, team: number, mvpId?
       saves: p.stats?.saves || 0,
       shots: p.stats?.shots || 0,
       demos: p.stats?.demos || 0,
+      lowFives: p.low_fives,
+      highFives: p.high_fives,
       h2h,
     };
   });
 }
 
 const WITH_RANKS =
-  'minmax(112px,1.45fr) minmax(48px,0.52fr) minmax(66px,0.72fr) minmax(66px,0.82fr) repeat(5,minmax(26px,0.36fr))';
-const STATS_ONLY = 'minmax(110px,1fr) minmax(66px,0.82fr) repeat(5,minmax(28px,0.42fr))';
+  'minmax(152px,2.0fr) minmax(46px,0.52fr) minmax(84px,0.78fr) minmax(48px,0.54fr) repeat(5,minmax(26px,0.34fr))';
+const STATS_ONLY = 'minmax(140px,1.5fr) minmax(52px,0.62fr) repeat(5,minmax(28px,0.4fr))';
 
 /** One team's box score panel with a 3px rule in the team slab colour. */
 export const TeamBoxScore: React.FC<TeamBoxScoreProps> = ({
@@ -126,7 +131,13 @@ export const TeamBoxScore: React.FC<TeamBoxScoreProps> = ({
   const gridTemplateColumns = `${withRanks ? WITH_RANKS : STATS_ONLY}${
     withH2H ? ' minmax(54px,0.65fr)' : ''
   }`;
-  const minGridWidth = withRanks ? (withH2H ? 'min-w-[548px]' : 'min-w-[488px]') : 'min-w-[356px]';
+  const minGridWidth = withRanks
+    ? withH2H
+      ? 'min-w-[624px]'
+      : 'min-w-[560px]'
+    : withH2H
+    ? 'min-w-[472px]'
+    : 'min-w-[408px]';
   return (
     <div
       data-testid={`box-score-${team === 0 ? 'blue' : 'orange'}`}
@@ -139,8 +150,8 @@ export const TeamBoxScore: React.FC<TeamBoxScoreProps> = ({
         <span className={team === 0 ? 't-text-blue' : 't-text-orange'}>
           {label}
         </span>
-        {withRanks && <span className={`text-right ${STAT_LABEL_CLASS.mmr}`}>MMR</span>}
-        {withRanks && <span className={`pl-1 ${STAT_LABEL_CLASS.rank}`}>RANK · DIV</span>}
+        {withRanks && <span className={`text-right whitespace-nowrap ${STAT_LABEL_CLASS.mmr}`}>MMR</span>}
+        {withRanks && <span className={`pl-1 whitespace-nowrap ${STAT_LABEL_CLASS.rank}`}>RANK · DIV</span>}
         <span className={`text-right ${STAT_LABEL_CLASS.score}`}>PTS</span>
         <span className={`text-right ${STAT_LABEL_CLASS.goals}`}>G</span>
         <span className={`text-right ${STAT_LABEL_CLASS.assists}`}>A</span>
@@ -150,7 +161,16 @@ export const TeamBoxScore: React.FC<TeamBoxScoreProps> = ({
         {withH2H && <span className={`text-right ${STAT_LABEL_CLASS.h2h}`}>H2H</span>}
       </div>
       {rows.map((p) => {
-        const formattedRank = shortRank(p.rank, p.division, p.shortRank, p.tier);
+        const rawRank = shortRank(p.rank, p.division, p.shortRank, p.tier);
+        const isUnranked =
+          !rawRank ||
+          rawRank === '—' ||
+          rawRank.toUpperCase() === 'UNRANKED' ||
+          (p.tier === 0 && !p.rank && !p.shortRank);
+        const displayRank = isUnranked ? '—' : rawRank;
+        const hasBadges = Boolean(
+          p.inspected || p.mvp || p.disconnected || (p.lowFives && p.lowFives > 0) || (p.highFives && p.highFives > 0),
+        );
         return (
           <div
             key={p.key}
@@ -159,58 +179,74 @@ export const TeamBoxScore: React.FC<TeamBoxScoreProps> = ({
             }`}
             style={{ gridTemplateColumns }}
           >
-            <span className="flex items-center gap-1.5 min-w-0">
-              {platformDisplay === 'icon' && (p.platform || p.isBot) && (
-                <PlatformBadge
-                  platform={p.platform}
-                  isBot={p.isBot}
-                  size="xs"
-                  className="text-muted shrink-0"
-                />
-              )}
-              {onPlayerClick && (p.playerId || p.key) ? (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onPlayerClick(p.playerId || p.key, p.name);
-                  }}
-                  title={`View profile for ${p.name}`}
-                  className={`tracking-t4 uppercase whitespace-nowrap overflow-hidden text-ellipsis hover:underline text-left cursor-pointer transition-colors duration-120 ${
-                    p.inspected
-                      ? 'text-amber-400 font-extrabold'
-                      : p.you
-                      ? 'text-blue-ink font-extrabold'
-                      : 'text-ink hover:opacity-80'
-                  }`}
-                >
-                  {p.name}
-                </button>
-              ) : (
-                <span
-                  title={p.name}
-                  className={`tracking-t4 uppercase whitespace-nowrap overflow-hidden text-ellipsis ${
-                    p.inspected ? 'text-amber-400 font-extrabold' : p.you ? 'text-blue-ink font-extrabold' : 'text-ink'
-                  }`}
-                >
-                  {p.name}
+            <div className="flex flex-col gap-0.5 min-w-0">
+              <span className="flex items-center gap-1.5 min-w-0">
+                {platformDisplay === 'icon' && (p.platform || p.isBot) && (
+                  <PlatformBadge
+                    platform={p.platform}
+                    isBot={p.isBot}
+                    size="xs"
+                    className="text-muted shrink-0"
+                  />
+                )}
+                {onPlayerClick && (p.playerId || p.key) ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onPlayerClick(p.playerId || p.key, p.name);
+                    }}
+                    title={`View profile for ${p.name}`}
+                    className={`tracking-t4 uppercase whitespace-nowrap overflow-hidden text-ellipsis hover:underline text-left cursor-pointer transition-colors duration-120 min-w-0 ${
+                      p.inspected
+                        ? 'text-amber-400 font-extrabold'
+                        : p.you
+                        ? 'text-blue-ink font-extrabold'
+                        : 'text-ink hover:opacity-80'
+                    }`}
+                  >
+                    {p.name}
+                  </button>
+                ) : (
+                  <span
+                    title={p.name}
+                    className={`tracking-t4 uppercase whitespace-nowrap overflow-hidden text-ellipsis min-w-0 ${
+                      p.inspected ? 'text-amber-400 font-extrabold' : p.you ? 'text-blue-ink font-extrabold' : 'text-ink'
+                    }`}
+                  >
+                    {p.name}
+                  </span>
+                )}
+                {platformDisplay === 'name' && (p.platform || p.isBot) && (
+                  <PlatformBadge
+                    platform={p.platform}
+                    isBot={p.isBot}
+                    size="xs"
+                    className="text-muted text-[10px] t-font-mono tracking-wider shrink-0"
+                  />
+                )}
+              </span>
+              {hasBadges && (
+                <span className="flex flex-wrap items-center gap-1">
+                  {p.inspected && (
+                    <span className="font-display font-bold text-[10px] leading-tight tracking-wider bg-amber-500/20 text-amber-300 px-1.5 py-0.5 border border-amber-500/30">
+                      INSPECTED
+                    </span>
+                  )}
+                  {p.mvp && <MvpChip />}
+                  {p.disconnected && (
+                    <span
+                      data-testid="box-score-dc"
+                      title="Disconnected early"
+                      className="font-mono font-extrabold text-[10px] leading-tight tracking-wider uppercase px-1 py-0.5 cartouche-mono text-muted shrink-0"
+                    >
+                      DC
+                    </span>
+                  )}
+                  <FivesCountBadges lowFives={p.lowFives} highFives={p.highFives} compact />
                 </span>
               )}
-              {platformDisplay === 'name' && (p.platform || p.isBot) && (
-                <PlatformBadge
-                  platform={p.platform}
-                  isBot={p.isBot}
-                  size="xs"
-                  className="text-muted text-[10px] t-font-mono tracking-wider shrink-0"
-                />
-              )}
-              {p.inspected && (
-                <span className="font-display font-bold text-xs tracking-wider bg-amber-500/20 text-amber-300 px-1.5 py-0.5 border border-amber-500/30">
-                  INSPECTED
-                </span>
-              )}
-              {p.mvp && <MvpChip />}
-            </span>
+            </div>
             {withRanks && (
               <span className={`text-right t-font-mono font-bold text-base ${p.mmr ? STAT_LABEL_CLASS.mmr : 'text-faint'}`}>
                 {formatMmr(p.mmr)}
@@ -218,12 +254,12 @@ export const TeamBoxScore: React.FC<TeamBoxScoreProps> = ({
             )}
             {withRanks && (
               <span
-                title={formattedRank}
+                title={isUnranked ? 'Unranked' : displayRank}
                 className={`pl-1 font-bold text-sm tracking-wider uppercase whitespace-nowrap overflow-hidden text-ellipsis ${
-                  formattedRank && formattedRank !== '—' ? STAT_LABEL_CLASS.rank : 'text-faint'
+                  !isUnranked ? STAT_LABEL_CLASS.rank : 'text-faint'
                 }`}
               >
-                {formattedRank}
+                {displayRank}
               </span>
             )}
             <span className={`text-right t-font-mono font-bold ${STAT_LABEL_CLASS.score}`}>{p.score}</span>

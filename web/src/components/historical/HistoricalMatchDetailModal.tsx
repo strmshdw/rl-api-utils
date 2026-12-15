@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { HistoricalMatchRecord, ReplayPlayerStats } from '../../types/api';
+import { FivesEvent, HistoricalMatchRecord, ReplayPlayerStats } from '../../types/api';
+import { FivesCountBadges, formatReplayTimestamp, matchFivesOf } from '../common/FivesBadges';
 import { Modal } from '../common/Modal';
-import { OUTCOME_SLAB, formatAgo, formatArenaName, playlistLabels } from '../../utils/broadcast';
+import { OUTCOME_SLAB, formatAgo, formatArenaName, onlineIdOf, playlistLabels } from '../../utils/broadcast';
 import { formatDuration } from '../../utils/formatters';
 import { dedupeTeamPlayers, historyOutcome, isLocal, replayStatus } from './historyData';
 import { MatchCoreOverviewTab } from './MatchCoreOverviewTab';
@@ -13,6 +14,8 @@ import {
   MatchRawJsonTab,
 } from './MatchTelemetryTabs';
 import { MatchReplayTab } from '../replay/MatchReplayTab';
+import type { MatchFivesResponse } from '../replay/replayApi';
+import type { ReplaySeekRequest } from '../replay/ReplayViewerStage';
 
 interface HistoricalMatchDetailModalProps {
   match: HistoricalMatchRecord | null;
@@ -22,6 +25,7 @@ interface HistoricalMatchDetailModalProps {
   inspectedPlayerId?: string;
   kickerPrefix?: string;
   initialTab?: TelemetryTab;
+  onMatchUpdated?: (updatedMatch: HistoricalMatchRecord, response: MatchFivesResponse) => void;
 }
 
 const OUTCOME_WORD = { W: 'WIN', L: 'LOSS', D: 'DRAW' } as const;
@@ -45,6 +49,87 @@ export const TELEMETRY_TABS: ReadonlyArray<readonly [TelemetryTab, string]> = [
   ['replay', '▶ 3D REPLAY'],
   ['raw_json', 'RAW JSON'],
 ] as const;
+
+function projectFivesOntoPlayers(
+  players: ReplayPlayerStats[],
+  res: MatchFivesResponse,
+): ReplayPlayerStats[] {
+  if (players.length === 0) return players;
+
+  type Counts = { low: number; high: number };
+  const fromPlayersById = new Map<string, Counts>();
+  const fromPlayersByTeamName = new Map<string, Counts>();
+  const fromPlayersByName = new Map<string, Counts>();
+
+  for (const entry of res.players ?? []) {
+    const counts: Counts = {
+      low: Math.max(0, Math.floor(Number(entry.low_fives) || 0)),
+      high: Math.max(0, Math.floor(Number(entry.high_fives) || 0)),
+    };
+    const oid = onlineIdOf(entry.player_id);
+    if (oid && oid !== '0') fromPlayersById.set(oid, counts);
+    const nameKey = (entry.player_name || '').trim().toLowerCase();
+    if (nameKey) {
+      if (entry.team === 0 || entry.team === 1) {
+        fromPlayersByTeamName.set(`${entry.team}:${nameKey}`, counts);
+      }
+      fromPlayersByName.set(nameKey, counts);
+    }
+  }
+
+  const fromEventsById = new Map<string, Counts>();
+  const fromEventsByTeamName = new Map<string, Counts>();
+  const fromEventsByName = new Map<string, Counts>();
+  const bump = (map: Map<string, Counts>, key: string, kind: FivesEvent['type']) => {
+    const cur = map.get(key) ?? { low: 0, high: 0 };
+    if (kind === 'high_five') cur.high += 1;
+    else if (kind === 'low_five') cur.low += 1;
+    map.set(key, cur);
+  };
+
+  for (const ev of res.fives_events ?? []) {
+    const oid = onlineIdOf(ev.player_id);
+    if (oid && oid !== '0') bump(fromEventsById, oid, ev.type);
+    const nameKey = (ev.player_name || '').trim().toLowerCase();
+    if (nameKey) {
+      if (ev.team === 0 || ev.team === 1) {
+        bump(fromEventsByTeamName, `${ev.team}:${nameKey}`, ev.type);
+      }
+      bump(fromEventsByName, nameKey, ev.type);
+    }
+  }
+
+  return players.map((p) => {
+    const oid = onlineIdOf(p.online_id);
+    const nameKey = (p.name || '').trim().toLowerCase();
+    const teamNameKey = nameKey ? `${p.team}:${nameKey}` : '';
+
+    const pCounts =
+      (oid && oid !== '0' ? fromPlayersById.get(oid) : undefined) ??
+      (teamNameKey ? fromPlayersByTeamName.get(teamNameKey) : undefined) ??
+      (nameKey ? fromPlayersByName.get(nameKey) : undefined);
+
+    const eCounts =
+      (oid && oid !== '0' ? fromEventsById.get(oid) : undefined) ??
+      (teamNameKey ? fromEventsByTeamName.get(teamNameKey) : undefined) ??
+      (nameKey ? fromEventsByName.get(nameKey) : undefined);
+
+    if (!pCounts && !eCounts) return p;
+
+    const low = Math.max(pCounts?.low ?? 0, eCounts?.low ?? 0);
+    const high = Math.max(pCounts?.high ?? 0, eCounts?.high ?? 0);
+    return {
+      ...p,
+      low_fives: low,
+      high_fives: high,
+      core: {
+        ...p.core,
+        low_fives: low,
+        high_fives: high,
+      },
+    };
+  });
+}
 
 function findReplayMvpKey(
   players: ReplayPlayerStats[],
@@ -94,12 +179,15 @@ export const HistoricalMatchDetailModal: React.FC<HistoricalMatchDetailModalProp
   inspectedPlayerId,
   kickerPrefix,
   initialTab = 'core',
+  onMatchUpdated,
 }) => {
   const [activeTab, setActiveTab] = useState<TelemetryTab>(initialTab);
   const [theaterMode, setTheaterMode] = useState(false);
   const [copiedGuid, setCopiedGuid] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
   const [fetchedMatch, setFetchedMatch] = useState<HistoricalMatchRecord | null>(null);
+  const [seekRequest, setSeekRequest] = useState<ReplaySeekRequest | null>(null);
+  const seekSeqRef = useRef(0);
   const replayEscapeGuardRef = useRef<((event: Event) => boolean) | null>(null);
   const tabButtonRefs = useRef<Partial<Record<TelemetryTab, HTMLButtonElement | null>>>({});
   const fetchedGuidRef = useRef<string | null>(null);
@@ -108,6 +196,8 @@ export const HistoricalMatchDetailModal: React.FC<HistoricalMatchDetailModalProp
   useEffect(() => {
     setActiveTab(initialTab);
     setTheaterMode(false);
+    setSeekRequest(null);
+    setFetchedMatch(null);
     fetchedGuidRef.current = null;
     syncedGuidRef.current = match?.match_guid ?? null;
   }, [match?.match_guid, initialTab]);
@@ -169,7 +259,6 @@ export const HistoricalMatchDetailModal: React.FC<HistoricalMatchDetailModalProp
         p.positioning !== undefined,
     );
     if (initialHasTelemetry) {
-      setFetchedMatch(null);
       return;
     }
     fetchedGuidRef.current = match.match_guid;
@@ -196,6 +285,48 @@ export const HistoricalMatchDetailModal: React.FC<HistoricalMatchDetailModalProp
 
   const effectiveMatch =
     fetchedMatch && fetchedMatch.match_guid === match?.match_guid ? fetchedMatch : match;
+  const fives = useMemo(() => matchFivesOf(effectiveMatch), [effectiveMatch]);
+
+  const handleJumpToFivesEvent = useCallback((seekSeconds: number, event: FivesEvent) => {
+    const kind = event.type === 'high_five' ? 'HIGH FIVE' : 'LOW FIVE';
+    setSeekRequest({
+      seconds: seekSeconds,
+      seq: ++seekSeqRef.current,
+      label: `${kind} · ${formatReplayTimestamp(event.timestamp_seconds)}`,
+    });
+    setActiveTab('replay');
+  }, []);
+
+  const handleFivesSynced = useCallback(
+    (res: MatchFivesResponse) => {
+      if (!effectiveMatch) return;
+      const merged: HistoricalMatchRecord = res.match
+        ? res.match
+        : {
+            ...effectiveMatch,
+            low_fives: res.low_fives,
+            high_fives: res.high_fives,
+            fives_parsed: res.fives_parsed,
+            fives_events: res.fives_events,
+            stats: effectiveMatch.stats
+              ? {
+                  ...effectiveMatch.stats,
+                  low_fives: res.low_fives,
+                  high_fives: res.high_fives,
+                  fives_parsed: res.fives_parsed,
+                  fives_events: res.fives_events,
+                  players: projectFivesOntoPlayers(effectiveMatch.stats.players ?? [], res),
+                }
+              : effectiveMatch.stats,
+          };
+      if (res.match && (res.match.stats?.players?.length ?? 0) > 0) {
+        fetchedGuidRef.current = merged.match_guid;
+      }
+      setFetchedMatch(merged);
+      onMatchUpdated?.(merged, res);
+    },
+    [effectiveMatch, onMatchUpdated],
+  );
   const outcome = effectiveMatch ? historyOutcome(effectiveMatch, localPlayerIds) : null;
   const players: ReplayPlayerStats[] = effectiveMatch?.stats?.players ?? [];
   const status = effectiveMatch ? replayStatus(effectiveMatch) : { label: '', ink: '' };
@@ -321,6 +452,7 @@ export const HistoricalMatchDetailModal: React.FC<HistoricalMatchDetailModalProp
               {effectiveMatch.stats.overtime && <span className="text-loss"> OT</span>}
             </span>
           ) : null}
+          <FivesCountBadges lowFives={fives.lowFives} highFives={fives.highFives} compact />
           <span
             className="text-ink-2 normal-case truncate max-w-[280px] t-font-mono"
             title={effectiveMatch.match_guid}
@@ -394,6 +526,8 @@ export const HistoricalMatchDetailModal: React.FC<HistoricalMatchDetailModalProp
             inspectedPlayerId={inspectedPlayerId}
             displayPlayerName={displayPlayerName}
             onPlayerClick={onPlayerClick}
+            fivesEvents={fives.events}
+            onJumpToEvent={handleJumpToFivesEvent}
           />
         )}
 
@@ -439,6 +573,8 @@ export const HistoricalMatchDetailModal: React.FC<HistoricalMatchDetailModalProp
             theaterMode={theaterMode}
             onToggleTheaterMode={() => setTheaterMode((v) => !v)}
             onRegisterEscapeGuard={handleRegisterEscapeGuard}
+            seekRequest={seekRequest}
+            onFivesSynced={handleFivesSynced}
           />
         )}
 

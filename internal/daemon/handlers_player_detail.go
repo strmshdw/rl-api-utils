@@ -20,6 +20,8 @@ type PlayerDetailResponse struct {
 	OpponentWins      int                             `json:"opponent_wins"`
 	OpponentLosses    int                             `json:"opponent_losses"`
 	RelationshipTag   string                          `json:"relationship_tag,omitempty"`
+	TotalLowFives     int                             `json:"total_low_fives"`
+	TotalHighFives    int                             `json:"total_high_fives"`
 	WithYouStats      *storage.PlayerRoleStatsSummary `json:"with_you_stats,omitempty"`
 	AgainstYouStats   *storage.PlayerRoleStatsSummary `json:"against_you_stats,omitempty"`
 	Matchups          []*storage.PlayerMatchup        `json:"matchups"`
@@ -235,6 +237,8 @@ func (d *Daemon) handleGetPlayer(w http.ResponseWriter, r *http.Request) {
 		OpponentWins:      againstYouStats.Wins,
 		OpponentLosses:    againstYouStats.Losses,
 		RelationshipTag:   relTag,
+		TotalLowFives:     withYouStats.TotalLowFives + againstYouStats.TotalLowFives,
+		TotalHighFives:    withYouStats.TotalHighFives + againstYouStats.TotalHighFives,
 		WithYouStats:      withYouStats,
 		AgainstYouStats:   againstYouStats,
 		Matchups:          filteredMatchups,

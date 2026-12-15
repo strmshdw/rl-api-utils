@@ -4,9 +4,11 @@ import {
   type DockRegion,
   type GameWorldState,
   type ReplayLoadSnapshot,
+  type RlvMetaJson,
   type RLReplayViewer,
   type RLViewerProfile,
 } from '@rl-replay/viewer-sdk';
+import type { FivesEvent, MatchFivesPayload, MatchPlayerFivesInput } from '../../types/api';
 
 export const LEFT_RAIL_PANELS = new Set([
   'entity-outliner',
@@ -281,7 +283,12 @@ function syncUiAfterDirectRlv4Load(viewer: RLReplayViewer, snap: ReplayLoadSnaps
     metrics: snap.metrics ?? viewer.pipeline.getMetrics(),
     insights: snap.insights ?? viewer.pipeline.getInsights(),
     pvaMoments: snap.pvaMoments ?? viewer.pipeline.getPvaMoments(),
-    players: meta.players.map((p) => ({ name: p.name, team: p.team })),
+    players: meta.players.map((p) => ({
+      name: p.name,
+      team: p.team,
+      low_fives: p.low_fives ?? null,
+      high_fives: p.high_fives ?? null,
+    })),
   });
 }
 
@@ -554,4 +561,106 @@ export async function loadTypedFileIntoViewer(
   throw new Error(
     `Unsupported JSON format in "${filename}". Expected a Playbook deck, ViewerPayload, GameWorldState, RLBot, or RocketSim JSON.`,
   );
+}
+
+export interface ExtractedStoreFives {
+  matchGuid: string;
+  payload: MatchFivesPayload;
+  hasFives: boolean;
+}
+
+/**
+ * Extracts per-player Low Five / High Five counts and timestamped celebration events
+ * from the loaded `SoATelemetryStore.meta` (`RlvMetaJson`) for push-back to `/api/matches/{guid}/fives`.
+ */
+export function extractFivesFromStoreMeta(
+  meta?: RlvMetaJson | null,
+): ExtractedStoreFives | null {
+  if (!meta) return null;
+  const rawPlayers = Array.isArray(meta.players) ? meta.players : [];
+  const rawEvents = Array.isArray(meta.events) ? meta.events : [];
+  if (rawPlayers.length === 0 && rawEvents.length === 0) return null;
+
+  const bySlot = new Map<number, (typeof rawPlayers)[number]>();
+  const byName = new Map<string, (typeof rawPlayers)[number]>();
+  const players: MatchPlayerFivesInput[] = [];
+
+  for (const p of rawPlayers) {
+    bySlot.set(p.slot, p);
+    const trimmedName = (p.name || '').trim();
+    if (trimmedName) {
+      byName.set(trimmedName.toLowerCase(), p);
+    }
+    const lowFives = Math.max(0, Math.floor(Number(p.low_fives ?? 0) || 0));
+    const highFives = Math.max(0, Math.floor(Number(p.high_fives ?? 0) || 0));
+    players.push({
+      ...(p.unique_id ? { player_id: p.unique_id } : {}),
+      player_name: trimmedName || `Slot ${p.slot}`,
+      team: p.team === 1 ? 1 : 0,
+      low_fives: lowFives,
+      high_fives: highFives,
+    });
+  }
+
+  const events: FivesEvent[] = [];
+  for (const ev of rawEvents) {
+    const kind: 'low_five' | 'high_five' | null =
+      ev.event_type === 'low_five'
+        ? 'low_five'
+        : ev.event_type === 'high_five'
+        ? 'high_five'
+        : null;
+    if (!kind) continue;
+    const slotPlayer =
+      typeof ev.player_slot === 'number' ? bySlot.get(ev.player_slot) : undefined;
+    const nameKey = (ev.player_name || '').trim().toLowerCase();
+    const matchedPlayer = slotPlayer ?? (nameKey ? byName.get(nameKey) : undefined);
+    const playerName = (ev.player_name || matchedPlayer?.name || '').trim();
+    const team =
+      ev.team === 0 || ev.team === 1
+        ? ev.team
+        : matchedPlayer?.team === 1
+        ? 1
+        : 0;
+    events.push({
+      type: kind,
+      timestamp_seconds:
+        Number.isFinite(ev.timestamp) && ev.timestamp > 0 ? ev.timestamp : 0,
+      frame: Math.max(0, Math.floor(Number(ev.frame ?? 0) || 0)),
+      player_name: playerName,
+      ...(matchedPlayer?.unique_id ? { player_id: matchedPlayer.unique_id } : {}),
+      team,
+    });
+  }
+
+  events.sort(
+    (a, b) =>
+      a.frame - b.frame ||
+      a.timestamp_seconds - b.timestamp_seconds ||
+      a.player_name.localeCompare(b.player_name),
+  );
+
+  const hasFives =
+    events.length > 0 || players.some((p) => p.low_fives > 0 || p.high_fives > 0);
+
+  return {
+    matchGuid: (meta.match_guid || '').trim(),
+    payload: { players, events },
+    hasFives,
+  };
+}
+
+/**
+ * Clamps a seek target to the active replay duration and seeks + resumes playback.
+ */
+export function seekViewerToTime(viewer: RLReplayViewer, targetSeconds: number): number {
+  const safeTarget = Number.isFinite(targetSeconds) && targetSeconds > 0 ? targetSeconds : 0;
+  const duration = viewer.pipeline?.store?.durationSeconds;
+  const clamped =
+    typeof duration === 'number' && Number.isFinite(duration) && duration > 0
+      ? Math.min(safeTarget, Math.max(0, duration - 0.05))
+      : safeTarget;
+  viewer.seek?.(clamped);
+  viewer.play?.();
+  return clamped;
 }

@@ -2,12 +2,17 @@ import type {
   LobbyPlayer,
   MostPlayedPlaylistSummary,
   PlayerMatchup,
+  PlayerPlaylistRank,
   PlayerRoleStatsSummary,
   PlayerStatsSummary,
 } from './playerTypes';
 
 export type {
+  FivesEvent,
   MatchClock,
+  MatchFivesPayload,
+  MatchPlayerFivesInput,
+  PartyTeammateSessionStats,
   PendingMatch,
   RoleStatsBreakdown,
   StampingConfig,
@@ -15,6 +20,7 @@ export type {
   SyncConfig,
   SyncProgress,
 } from '../contracts/generated_dto';
+import type { FivesEvent, PartyTeammateSessionStats } from '../contracts/generated_dto';
 
 export {
   MATCH_STATUS,
@@ -52,6 +58,8 @@ export interface SessionMatchPlayer {
   tier: number;
   division: number;
   mmr: number;
+  low_fives?: number;
+  high_fives?: number;
   matchup_record?: PlayerMatchup;
 }
 
@@ -59,6 +67,8 @@ export interface SessionMatchDetail {
   match_guid: string;
   playlist_id: number;
   playlist_name: string;
+  map_name?: string;
+  overtime?: boolean;
   started_at: string;
   ended_at: string;
   duration_seconds: number;
@@ -70,6 +80,10 @@ export interface SessionMatchDetail {
   starting_mmr: number;
   ending_mmr: number;
   mmr_change: number; // ending_mmr - starting_mmr
+  low_fives?: number;
+  high_fives?: number;
+  fives_parsed?: boolean;
+  fives_events?: FivesEvent[];
   players: SessionMatchPlayer[];
 }
 
@@ -114,10 +128,14 @@ export interface SessionResponse {
   total_wins: number;
   total_losses: number;
   win_rate: number;
+  total_low_fives?: number;
+  total_high_fives?: number;
   playlists: Record<string, PlaylistSessionStats>;
   matches: SessionMatchDetail[];
+  party_teammates?: PartyTeammateSessionStats[];
   active_match?: CurrentMatchResponse;
   local_player_ids?: string[];
+  local_ranks?: Record<string, PlayerPlaylistRank>;
   continuable_session?: SessionResponse | null;
   continue_window_seconds?: number;
   can_continue?: boolean;

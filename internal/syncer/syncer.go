@@ -21,6 +21,7 @@ type Syncer struct {
 	downloader             ReplayDownloader
 	uploader               ReplayUploader
 	statsFetcher           ReplayStatsFetcher
+	fivesExtractor         ReplayFivesExtractor
 	replayDir              string
 	dryRun                 bool
 	keepLocalFiles         bool
@@ -104,6 +105,7 @@ func NewWithConfig(store StateStore, provider MatchHistoryProvider, downloader R
 		WithLocalPlayerID(cfg.LocalPlayerID),
 		WithLocalPlayerName(cfg.LocalPlayerName),
 		WithLogger(cfg.Logger),
+		WithFivesExtractor(cfg.FivesExtractor),
 	)
 }
 

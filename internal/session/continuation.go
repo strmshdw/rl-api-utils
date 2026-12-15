@@ -193,6 +193,7 @@ func (s *SessionTracker) ContinueSession(targetSessionID string) (*SessionRespon
 	if hadCurrentMatches && oldSessionID != s.id {
 		delete(s.archivedMemorySessions, oldSessionID)
 	}
+	s.lastActivePartySig = s.computeActivePartySignatureLocked()
 
 	updatedRec := s.buildSessionRecordLocked(nil)
 	store := s.store

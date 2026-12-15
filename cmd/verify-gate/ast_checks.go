@@ -18,7 +18,7 @@ const modulePrefix = "github.com/dank/rl-api-utils/"
 var goLayer = map[string]int{
 	"internal/contracts": 0, "internal/version": 0, "internal/web": 0,
 	"internal/domain":    1,
-	"internal/config":    2, "internal/replay": 2, "internal/storage": 2,
+	"internal/config":    2, "internal/replay": 2, "internal/replayfives": 2, "internal/storage": 2,
 	"internal/auth":      3, "internal/psynet": 3, "internal/ballchasing": 3, "internal/statsapi": 3,
 	"internal/syncer":    4, "internal/playertrack": 4,
 	"internal/session":   5,

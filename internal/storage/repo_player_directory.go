@@ -266,7 +266,7 @@ func (s *SQLiteStore) ComputePlayerSplitStats(
 	whereClauses, args = appendSplitScopeFilters(whereClauses, args, playlistIDs, fromUnix, toUnix)
 
 	querySQL := fmt.Sprintf(`
-	SELECT mp.player_id, mp.team_num, mp.is_local, mp.won, mp.score, mp.goals, mp.assists, mp.saves, mp.shots, mp.demos, mp.stats_json,
+	SELECT mp.player_id, mp.team_num, mp.is_local, mp.won, mp.score, mp.goals, mp.assists, mp.saves, mp.shots, mp.demos, mp.low_fives, mp.high_fives, mp.stats_json,
 	       m.blue_score, m.orange_score, m.winner_team, m.replay_stats_json,
 	       COALESCE((SELECT lp.team_num FROM match_players lp WHERE lp.match_guid = m.match_guid AND lp.is_local = 1 LIMIT 1), -1) AS local_team
 	FROM match_players mp
@@ -284,11 +284,12 @@ func (s *SQLiteStore) ComputePlayerSplitStats(
 				mpPlayerID, statsJSON                   string
 				teamNum, isLocal, localTeam             int
 				score, goals, assists, saves, shots, dm int
+				lowFives, highFives                     int
 				wonVal, blueScore, orangeSc, winnerTeam sql.NullInt64
 				replayStats                             sql.NullString
 			)
 			if rows.Scan(
-				&mpPlayerID, &teamNum, &isLocal, &wonVal, &score, &goals, &assists, &saves, &shots, &dm, &statsJSON,
+				&mpPlayerID, &teamNum, &isLocal, &wonVal, &score, &goals, &assists, &saves, &shots, &dm, &lowFives, &highFives, &statsJSON,
 				&blueScore, &orangeSc, &winnerTeam, &replayStats, &localTeam,
 			) != nil {
 				continue
@@ -303,9 +304,11 @@ func (s *SQLiteStore) ComputePlayerSplitStats(
 			if isTeammate {
 				withAcc.AddMatchOutcome(localWon, isDraw)
 				withAcc.AddPlayerBoxAndTelemetry(score, goals, assists, saves, shots, dm, resolvedStatsJSON)
+				withAcc.AddPlayerFives(lowFives, highFives)
 			} else {
 				againstAcc.AddMatchOutcome(localWon, isDraw)
 				againstAcc.AddPlayerBoxAndTelemetry(score, goals, assists, saves, shots, dm, resolvedStatsJSON)
+				againstAcc.AddPlayerFives(lowFives, highFives)
 			}
 		}
 	}
@@ -388,7 +391,7 @@ func (s *SQLiteStore) populateCandidateSplitStatsBulk(
 		whereSQL = "WHERE " + strings.Join(whereClauses, " AND ")
 	}
 	querySQL := fmt.Sprintf(`
-	SELECT mp.player_id, mp.team_num, mp.is_local, mp.won, mp.score, mp.goals, mp.assists, mp.saves, mp.shots, mp.demos, mp.stats_json,
+	SELECT mp.player_id, mp.team_num, mp.is_local, mp.won, mp.score, mp.goals, mp.assists, mp.saves, mp.shots, mp.demos, mp.low_fives, mp.high_fives, mp.stats_json,
 	       m.match_guid, m.blue_score, m.orange_score, m.winner_team,
 	       CASE WHEN TRIM(mp.stats_json) = '' OR TRIM(mp.stats_json) = '{}' THEN m.replay_stats_json ELSE '' END AS fallback_replay_stats,
 	       COALESCE((SELECT lp.team_num FROM match_players lp WHERE lp.match_guid = m.match_guid AND lp.is_local = 1 LIMIT 1), -1) AS local_team
@@ -416,11 +419,12 @@ func (s *SQLiteStore) populateCandidateSplitStatsBulk(
 			mpPlayerID, statsJSON, matchGUID           string
 			teamNum, isLocal, localTeam                int
 			score, goals, assists, saves, shots, demos int
+			lowFives, highFives                        int
 			wonVal, blueScore, orangeScore, winnerTeam sql.NullInt64
 			fallbackReplayStats                        sql.NullString
 		)
 		if scanErr := rows.Scan(
-			&mpPlayerID, &teamNum, &isLocal, &wonVal, &score, &goals, &assists, &saves, &shots, &demos, &statsJSON,
+			&mpPlayerID, &teamNum, &isLocal, &wonVal, &score, &goals, &assists, &saves, &shots, &demos, &lowFives, &highFives, &statsJSON,
 			&matchGUID, &blueScore, &orangeScore, &winnerTeam, &fallbackReplayStats, &localTeam,
 		); scanErr != nil {
 			return wrapContextErr(fmt.Errorf("failed to scan bulk player split stats row: %w", scanErr))
@@ -466,9 +470,11 @@ func (s *SQLiteStore) populateCandidateSplitStatsBulk(
 			if isTeammate {
 				entry.withAcc.AddMatchOutcome(localWon, isDraw)
 				entry.withAcc.AddPlayerBoxAndTelemetry(score, goals, assists, saves, shots, demos, resolvedStatsJSON)
+				entry.withAcc.AddPlayerFives(lowFives, highFives)
 			} else {
 				entry.againstAcc.AddMatchOutcome(localWon, isDraw)
 				entry.againstAcc.AddPlayerBoxAndTelemetry(score, goals, assists, saves, shots, demos, resolvedStatsJSON)
+				entry.againstAcc.AddPlayerFives(lowFives, highFives)
 			}
 		}
 	}

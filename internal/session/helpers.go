@@ -402,6 +402,17 @@ func FilterSessionSummary(summary *SessionResponse, playlist string, fromUnix, t
 		}
 	}
 
+	var filteredActive *playertrack.CurrentMatchResponse
+	if summary.ActiveMatch != nil && summary.ActiveMatch.ActiveMatch && !summary.ActiveMatch.MatchEnded {
+		if storage.MatchesPlaylistIDs(summary.ActiveMatch.PlaylistID, playlistIDs) {
+			ts := summary.ActiveMatch.UpdatedAt.Unix()
+			inRange := ts <= 0 || ((fromUnix <= 0 || ts >= fromUnix) && (toUnix <= 0 || ts <= toUnix))
+			if inRange {
+				filteredActive = summary.ActiveMatch
+			}
+		}
+	}
+
 	cp := *summary
 	cp.TotalMatches = totalMatches
 	cp.TotalWins = wins
@@ -409,7 +420,21 @@ func FilterSessionSummary(summary *SessionResponse, playlist string, fromUnix, t
 	cp.WinRate = domain.ComputeWinRate(wins, wins+losses)
 	cp.Matches = filteredMatches
 	cp.Playlists = filteredPlaylists
-	cp.MostPlayedPlaylist, cp.ForStats, cp.AgainstStats = computeSessionDerivedStats(filteredPlaylists, filteredMatches, cp.LocalPlayerIDs, store)
+	derived := computeSessionDerivedStats(filteredPlaylists, filteredMatches, cp.LocalPlayerIDs, store, filteredActive)
+	cp.MostPlayedPlaylist = derived.mostPlayed
+	cp.ForStats = derived.forStats
+	cp.AgainstStats = derived.againstStats
+	cp.PartyTeammates = derived.partyTeammates
+	if len(derived.localRanks) > 0 {
+		cp.LocalRanks = derived.localRanks
+	} else if summary.LocalRanks != nil {
+		cp.LocalRanks = make(map[string]playertrack.PlayerPlaylistRank, len(summary.LocalRanks))
+		for k, v := range summary.LocalRanks {
+			cp.LocalRanks[k] = v
+		}
+	}
+	cp.TotalLowFives = derived.totalLowFives
+	cp.TotalHighFives = derived.totalHighFives
 	return &cp
 }
 

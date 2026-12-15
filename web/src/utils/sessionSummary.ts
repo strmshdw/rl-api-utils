@@ -75,6 +75,8 @@ function aggregateScopedRoleStats(
   let sumSaves = 0;
   let sumShots = 0;
   let sumDemos = 0;
+  let sumLowFives = 0;
+  let sumHighFives = 0;
 
   for (const m of matches) {
     if (!m.players || m.players.length === 0) continue;
@@ -93,6 +95,8 @@ function aggregateScopedRoleStats(
     sumSaves += relevant.reduce((a, p) => a + (p.stats?.saves || 0), 0) / denom;
     sumShots += relevant.reduce((a, p) => a + (p.stats?.shots || 0), 0) / denom;
     sumDemos += relevant.reduce((a, p) => a + (p.stats?.demos || 0), 0) / denom;
+    sumLowFives += relevant.reduce((a, p) => a + (p.low_fives || 0), 0);
+    sumHighFives += relevant.reduce((a, p) => a + (p.high_fives || 0), 0);
   }
 
   if (sampleCount === 0) {
@@ -121,6 +125,8 @@ function aggregateScopedRoleStats(
     total_saves: Math.round(avg_saves * totalGames),
     total_shots: Math.round(avg_shots * totalGames),
     total_demos_inflicted: Math.round(avg_demos_inflicted * totalGames),
+    total_low_fives: sumLowFives,
+    total_high_fives: sumHighFives,
   });
 }
 
@@ -185,14 +191,20 @@ export function filterSessionByPlaylist(
         }
       : undefined;
 
+  const scopedLowFives = matches.reduce((acc, m) => acc + (m.low_fives || 0), 0);
+  const scopedHighFives = matches.reduce((acc, m) => acc + (m.high_fives || 0), 0);
+
   return {
     ...session,
     total_matches,
     total_wins,
     total_losses,
     win_rate,
+    total_low_fives: alreadyServerScoped ? (session.total_low_fives ?? scopedLowFives) : scopedLowFives,
+    total_high_fives: alreadyServerScoped ? (session.total_high_fives ?? scopedHighFives) : scopedHighFives,
     playlists: filteredPlaylists,
     matches,
+    party_teammates: alreadyServerScoped ? session.party_teammates : undefined,
     most_played_playlist,
     for_stats: alreadyServerScoped
       ? session.for_stats

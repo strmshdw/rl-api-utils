@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import type { DockRegion, RLReplayViewer } from '@rl-replay/viewer-sdk';
 import {
   containPopoverRequests,
+  extractFivesFromStoreMeta,
   hasStudioWorldStateEdits,
   installExternalLoadObserver,
   installProfileSyncWrappers,
@@ -10,6 +11,7 @@ import {
   installUnifiedDropzoneBridge,
   loadTypedFileIntoViewer,
   redockPopoverPanels,
+  seekViewerToTime,
 } from './ReplayViewerStage';
 
 function createFakeViewer(opts?: { projectedBallZ?: number }) {
@@ -229,8 +231,11 @@ describe('ReplayViewerStage helpers', () => {
     expect(spies.play).toHaveBeenCalledTimes(1);
   });
 
-  it('loads plain .rlbundle via direct RLV4 without lossy double-conversion and restores playbook & branches', async () => {
+  it('loads plain .rlbundle via direct RLV4 without lossy double-conversion and restores playbook, branches & fives telemetry', async () => {
     const { viewer, spies } = createFakeViewer({ projectedBallZ: 92.75 });
+    viewer.pipeline.store.meta.players = [
+      { name: 'XanderBrendon', team: 0, low_fives: 2, high_fives: 1 } as never,
+    ];
     spies.unpackBundle.mockResolvedValueOnce({
       manifest: { match_guid: 'bundle-match-7' },
       telemetryRlv4: new Uint8Array([10, 20, 30]),
@@ -254,6 +259,11 @@ describe('ReplayViewerStage helpers', () => {
     expect(spies.toViewerPayload).not.toHaveBeenCalled();
     expect(spies.loadViewerPayload).not.toHaveBeenCalled();
     expect(spies.loadRlv4Buffer).toHaveBeenCalledTimes(1);
+    expect(spies.syncTelemetry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        players: [{ name: 'XanderBrendon', team: 0, low_fives: 2, high_fives: 1 }],
+      }),
+    );
     expect(spies.upsertBranch).toHaveBeenCalledWith({ id: 'main', label: 'Main' });
     expect(spies.importDeck).toHaveBeenCalledTimes(1);
     expect(spies.seek).toHaveBeenCalledWith(15);
@@ -455,5 +465,103 @@ describe('ReplayViewerStage helpers', () => {
     expect(spies.pause).toHaveBeenCalledTimes(1);
     expect(spies.setProfile).toHaveBeenCalledWith('studio');
     expect(result.switchedToStudio).toBe(true);
+  });
+
+  it('extracts per-player low/high fives and sorted celebration events from SoATelemetryStore meta', () => {
+    const extracted = extractFivesFromStoreMeta({
+      match_guid: 'MATCH-FIVES-1',
+      map_name: 'DFH Stadium',
+      playlist: 'Ranked Doubles',
+      date: '2026-12-10',
+      team_size: 2,
+      record_fps: 30,
+      duration_seconds: 312,
+      num_frames: 9000,
+      team_0_score: 2,
+      team_1_score: 4,
+      players: [
+        {
+          slot: 0,
+          name: 'strmshdw',
+          unique_id: 'Epic|abc|0',
+          team: 0,
+          score: 300,
+          goals: 1,
+          assists: 0,
+          saves: 2,
+          shots: 3,
+          is_mvp: false,
+          hitbox_preset: 'octane',
+          low_fives: 0,
+          high_fives: null,
+        },
+        {
+          slot: 1,
+          name: 'XanderBrendon',
+          unique_id: 'Steam|76561198000000099|0',
+          team: 1,
+          score: 540,
+          goals: 2,
+          assists: 1,
+          saves: 1,
+          shots: 4,
+          is_mvp: true,
+          hitbox_preset: 'fennec',
+          low_fives: 2,
+          high_fives: 1,
+        },
+      ],
+      events: [
+        { event_type: 'goal', timestamp: 70.0, frame: 1100, player_slot: 1, player_name: 'XanderBrendon', team: 1 },
+        { event_type: 'high_five', timestamp: 211.096, frame: 3685, player_slot: 1, player_name: 'XanderBrendon', team: 1 },
+        { event_type: 'low_five', timestamp: 76.105, frame: 1220, player_slot: 1, player_name: 'XanderBrendon', team: 1 },
+      ],
+    });
+
+    expect(extracted).not.toBeNull();
+    expect(extracted?.matchGuid).toBe('MATCH-FIVES-1');
+    expect(extracted?.hasFives).toBe(true);
+    expect(extracted?.payload.players).toEqual([
+      { player_id: 'Epic|abc|0', player_name: 'strmshdw', team: 0, low_fives: 0, high_fives: 0 },
+      {
+        player_id: 'Steam|76561198000000099|0',
+        player_name: 'XanderBrendon',
+        team: 1,
+        low_fives: 2,
+        high_fives: 1,
+      },
+    ]);
+    expect(extracted?.payload.events).toEqual([
+      {
+        type: 'low_five',
+        timestamp_seconds: 76.105,
+        frame: 1220,
+        player_name: 'XanderBrendon',
+        player_id: 'Steam|76561198000000099|0',
+        team: 1,
+      },
+      {
+        type: 'high_five',
+        timestamp_seconds: 211.096,
+        frame: 3685,
+        player_name: 'XanderBrendon',
+        player_id: 'Steam|76561198000000099|0',
+        team: 1,
+      },
+    ]);
+  });
+
+  it('clamps deep-link seek targets within replay duration and resumes playback', () => {
+    const { viewer, spies } = createFakeViewer();
+    expect(seekViewerToTime(viewer, 12.5)).toBe(12.5);
+    expect(spies.seek).toHaveBeenLastCalledWith(12.5);
+    expect(spies.play).toHaveBeenCalledTimes(1);
+
+    expect(seekViewerToTime(viewer, -5)).toBe(0);
+    expect(spies.seek).toHaveBeenLastCalledWith(0);
+
+    // store.durationSeconds is 30 -> clamped to 29.95
+    expect(seekViewerToTime(viewer, 999)).toBe(29.95);
+    expect(spies.seek).toHaveBeenLastCalledWith(29.95);
   });
 });

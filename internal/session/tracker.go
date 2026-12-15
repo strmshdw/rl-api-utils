@@ -47,6 +47,7 @@ type SessionTracker struct {
 	archivedMemorySessions map[string]*storage.SessionRecord
 	nowFunc                func() time.Time
 	summaryEnricher        func(*SessionResponse) *SessionResponse
+	lastActivePartySig     string
 }
 
 // NewSessionTracker constructs a fresh SessionTracker.
@@ -88,6 +89,7 @@ func (s *SessionTracker) resetEpochLocked(now time.Time) {
 	s.playlists = make(map[int]*PlaylistSessionStats)
 	s.matches = make([]*SessionMatchDetail, 0)
 	s.completedGUIDs = make(map[string]struct{})
+	s.lastActivePartySig = ""
 
 	// If currently in an active match, re-anchor baseline MMR for active playlist.
 	if s.activeMatch != nil && s.currentMatch != nil && s.currentMatch.LocalPlayer != nil {
@@ -195,6 +197,9 @@ func (s *SessionTracker) RecordActiveMatch(match *playertrack.CurrentMatchRespon
 	}
 
 	matchClone := s.currentMatch.DeepClone()
+	nextPartySig := s.computeActivePartySignatureLocked()
+	partyChanged := nextPartySig != s.lastActivePartySig
+	s.lastActivePartySig = nextPartySig
 	s.mu.Unlock()
 
 	if rotatedRec != nil {
@@ -203,6 +208,9 @@ func (s *SessionTracker) RecordActiveMatch(match *playertrack.CurrentMatchRespon
 	}
 	if s.broadcaster != nil && matchClone != nil {
 		s.broadcaster.Broadcast(SessionEvent{Event: EventMatchUpdate, Data: matchClone})
+	}
+	if rotatedRec == nil && partyChanged {
+		s.broadcastSummaryUpdate()
 	}
 }
 
@@ -265,6 +273,7 @@ func (s *SessionTracker) ConcludeMatch(match *playertrack.CurrentMatchResponse) 
 		MatchGUID:       guid,
 		PlaylistID:      match.PlaylistID,
 		PlaylistName:    resolvePlaylistName(match.PlaylistID, match.PlaylistName),
+		Overtime:        match.IsOvertime,
 		StartedAt:       startedAt,
 		EndedAt:         endedAt,
 		DurationSeconds: duration,
@@ -281,6 +290,7 @@ func (s *SessionTracker) ConcludeMatch(match *playertrack.CurrentMatchResponse) 
 
 	s.matches = append(s.matches, detail)
 	s.lastMatchAt = &endedAt
+	s.lastActivePartySig = s.computeActivePartySignatureLocked()
 	detailClone := detail.DeepClone()
 	currentRec := s.buildSessionRecordLocked(nil)
 	s.mu.Unlock()
@@ -388,13 +398,20 @@ func (s *SessionTracker) GetSessionSummary() *SessionResponse {
 	}
 
 	if continuableResp != nil {
-		continuableResp.MostPlayedPlaylist, continuableResp.ForStats, continuableResp.AgainstStats = computeSessionDerivedStatsWithCache(
-			continuableResp.Playlists, continuableResp.Matches, continuableResp.LocalPlayerIDs, store, cachedLocalIDs, histByGUID, memTelemetry,
+		contDerived := computeSessionDerivedStatsWithCache(
+			continuableResp.Playlists, continuableResp.Matches, continuableResp.LocalPlayerIDs, store, cachedLocalIDs, histByGUID, memTelemetry, nil,
 		)
+		continuableResp.MostPlayedPlaylist = contDerived.mostPlayed
+		continuableResp.ForStats = contDerived.forStats
+		continuableResp.AgainstStats = contDerived.againstStats
+		continuableResp.PartyTeammates = contDerived.partyTeammates
+		continuableResp.LocalRanks = contDerived.localRanks
+		continuableResp.TotalLowFives = contDerived.totalLowFives
+		continuableResp.TotalHighFives = contDerived.totalHighFives
 	}
 
-	mostPlayed, forStats, againstStats := computeSessionDerivedStatsWithCache(
-		playlistClones, matchClones, localIDs, store, cachedLocalIDs, histByGUID, memTelemetry,
+	derived := computeSessionDerivedStatsWithCache(
+		playlistClones, matchClones, localIDs, store, cachedLocalIDs, histByGUID, memTelemetry, activeClone,
 	)
 
 	return &SessionResponse{
@@ -406,16 +423,36 @@ func (s *SessionTracker) GetSessionSummary() *SessionResponse {
 		TotalWins:             totalWins,
 		TotalLosses:           totalLosses,
 		WinRate:               winRate,
+		TotalLowFives:         derived.totalLowFives,
+		TotalHighFives:        derived.totalHighFives,
 		Playlists:             playlistClones,
-		MostPlayedPlaylist:    mostPlayed,
-		ForStats:              forStats,
-		AgainstStats:          againstStats,
+		MostPlayedPlaylist:    derived.mostPlayed,
+		ForStats:              derived.forStats,
+		AgainstStats:          derived.againstStats,
+		PartyTeammates:        derived.partyTeammates,
 		Matches:               matchClones,
 		ActiveMatch:           activeClone,
 		LocalPlayerIDs:        localIDs,
+		LocalRanks:            derived.localRanks,
 		ContinuableSession:    continuableResp,
 		ContinueWindowSeconds: int(cw.Seconds()),
 	}
+}
+
+// HasMatch reports whether matchGUID belongs to the current active session's completed matches.
+func (s *SessionTracker) HasMatch(matchGUID string) bool {
+	target := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(matchGUID), "-", ""))
+	if target == "" {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, m := range s.matches {
+		if m != nil && strings.ToLower(strings.ReplaceAll(strings.TrimSpace(m.MatchGUID), "-", "")) == target {
+			return true
+		}
+	}
+	return false
 }
 
 // OnActiveMatchUpdated implements playertrack.MatchStateListener.

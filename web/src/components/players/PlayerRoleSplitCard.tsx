@@ -29,7 +29,8 @@ export type ProfileSortOption =
   | 'pts-desc'
   | 'goals-desc'
   | 'saves-desc'
-  | 'demos-desc';
+  | 'demos-desc'
+  | 'fives-desc';
 
 export const PLAYLIST_SCOPE_IDS: Record<ProfilePlaylistScope, number> = {
   '2v2': 11,

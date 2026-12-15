@@ -3,6 +3,7 @@ import { HistoricalMatchRecord } from '../../types/api';
 import { formatAgo, formatArenaName, playlistLabels } from '../../utils/broadcast';
 import { formatDuration } from '../../utils/formatters';
 import { TeamBoxScore } from '../common/BoxScore';
+import { FivesCountBadges, matchFivesOf } from '../common/FivesBadges';
 import { ResultSlab } from '../common/ui';
 import {
   historyOutcome,
@@ -47,6 +48,7 @@ export const HistoryRow: React.FC<HistoryRowProps> = ({
     (match.upload_status || '').toUpperCase() === 'FAILED';
 
   const oriented = orientedMatchSummary(match, localIds);
+  const fives = matchFivesOf(match);
   const oppTeamInk = oriented.myTeam === 0 ? 'text-orange-ink' : 'text-blue-ink';
   const rawArena = (match.map_name || match.stats?.map_name || '').trim();
   const arenaLabel = rawArena ? formatArenaName(rawArena) : 'Unknown arena';
@@ -86,9 +88,12 @@ export const HistoryRow: React.FC<HistoryRowProps> = ({
           <span className={oppTeamInk}>{oriented.oppScore}</span>
         </div>
         <div className="flex flex-col gap-0.5 min-w-0 pr-4">
-          <span className="font-bold text-lg tracking-t6 truncate">
-            {playlistLabels(match.playlist).name}
-          </span>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-bold text-lg tracking-t6 truncate">
+              {playlistLabels(match.playlist).name}
+            </span>
+            <FivesCountBadges lowFives={fives.lowFives} highFives={fives.highFives} compact />
+          </div>
           <span className="font-medium text-sm tracking-t6 text-muted truncate">
             {arenaLabel}
           </span>

@@ -20,6 +20,8 @@ type enrichedMatchPlayer struct {
 	saves      int
 	shots      int
 	demos      int
+	lowFives   int
+	highFives  int
 	carName    string
 	statsJSON  string
 	playerName string
@@ -133,7 +135,7 @@ func (s *SQLiteStore) enrichMatchStatsBatch(ctx context.Context, targets []enric
 
 		mpSQL := fmt.Sprintf(`
 			SELECT mp.match_guid, mp.player_id, mp.team_num, mp.is_local, mp.score, mp.goals, mp.assists,
-			       mp.saves, mp.shots, mp.demos, mp.car_name, mp.stats_json,
+			       mp.saves, mp.shots, mp.demos, mp.low_fives, mp.high_fives, mp.car_name, mp.stats_json,
 			       COALESCE(p.player_name, ''), COALESCE(p.platform, ''), COALESCE(p.ranks_json, '{}')
 			FROM match_players mp LEFT JOIN players p ON mp.player_id = p.player_id
 			WHERE mp.match_guid IN (%s)
@@ -143,7 +145,7 @@ func (s *SQLiteStore) enrichMatchStatsBatch(ctx context.Context, targets []enric
 				var g string
 				var item enrichedMatchPlayer
 				var isLoc int
-				if rows.Scan(&g, &item.playerID, &item.teamNum, &isLoc, &item.score, &item.goals, &item.assists, &item.saves, &item.shots, &item.demos, &item.carName, &item.statsJSON, &item.playerName, &item.platform, &item.ranksJSON) == nil {
+				if rows.Scan(&g, &item.playerID, &item.teamNum, &isLoc, &item.score, &item.goals, &item.assists, &item.saves, &item.shots, &item.demos, &item.lowFives, &item.highFives, &item.carName, &item.statsJSON, &item.playerName, &item.platform, &item.ranksJSON) == nil {
 					item.isLocal = (isLoc == 1)
 					mpsByGUID[g] = append(mpsByGUID[g], item)
 				}
@@ -192,6 +194,15 @@ func applyMatchEnrichment(matchGUID string, playlist int, mr *MatchRecord, st *R
 		return nil
 	}
 
+	if mr != nil {
+		if mr.FivesParsed || mr.LowFives > 0 || mr.HighFives > 0 || len(mr.FivesEvents) > 0 {
+			st.LowFives = mr.LowFives
+			st.HighFives = mr.HighFives
+			st.FivesParsed = mr.FivesParsed
+			st.FivesEvents = mr.FivesEvents
+		}
+	}
+
 	matchedMP := make([]bool, len(mps))
 	for i := range st.Players {
 		sp := &st.Players[i]
@@ -218,6 +229,16 @@ func applyMatchEnrichment(matchGUID string, playlist int, mr *MatchRecord, st *R
 				sp.IsLocal = true
 			}
 			mergePlayerStatsJSON(sp, matched.statsJSON)
+			if matched.lowFives > 0 || (mr != nil && mr.FivesParsed) {
+				sp.LowFives = matched.lowFives
+			}
+			if matched.highFives > 0 || (mr != nil && mr.FivesParsed) {
+				sp.HighFives = matched.highFives
+			}
+			if sp.Core != nil {
+				sp.Core.LowFives = sp.LowFives
+				sp.Core.HighFives = sp.HighFives
+			}
 			tier, div, mmr := ExtractPrimaryRankFromJSON(matched.ranksJSON, []int{playlist})
 			if matched.isLocal && localMMR.mmr > 0 {
 				mmr = localMMR.mmr
@@ -256,6 +277,11 @@ func applyMatchEnrichment(matchGUID string, playlist int, mr *MatchRecord, st *R
 				sp.OnlineID = mp.playerID
 			}
 			sp.Team, sp.IsLocal, sp.Score, sp.Goals, sp.Assists, sp.Saves, sp.Shots, sp.Demos = mp.teamNum, mp.isLocal, mp.score, mp.goals, mp.assists, mp.saves, mp.shots, mp.demos
+			sp.LowFives, sp.HighFives = mp.lowFives, mp.highFives
+			if sp.Core != nil {
+				sp.Core.LowFives = sp.LowFives
+				sp.Core.HighFives = sp.HighFives
+			}
 			if sp.CarName == "" {
 				sp.CarName = mp.carName
 			}

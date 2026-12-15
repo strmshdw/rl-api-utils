@@ -128,6 +128,7 @@ func (s *SQLiteStore) SyncReplayStats(ctx context.Context, stats *ReplayMatchSta
 
 	if len(matchPlayers) > 0 {
 		_ = s.SaveMatchPlayers(ctx, guid, matchPlayers)
+		s.projectStoredFivesOntoMatchPlayers(ctx, guid)
 	}
 	s.hydrateRanksFromStats(ctx, &st)
 	return nil
@@ -168,6 +169,7 @@ func (s *SQLiteStore) prepareSyncMatchPlayers(ctx context.Context, guid string, 
 			MatchGUID: guid, PlayerID: canonicalID, Platform: plat, PlayerName: strings.TrimSpace(p.Name),
 			TeamNum: p.Team, IsLocal: isLocal, Won: won, Score: p.Score, Goals: p.Goals,
 			Assists: p.Assists, Saves: p.Saves, Shots: p.Shots, Demos: p.Demos,
+			LowFives: p.LowFives, HighFives: p.HighFives,
 			CarName: strings.TrimSpace(p.CarName), StatsJSON: marshalTelemetryIfPresent(*p),
 		})
 
@@ -436,7 +438,8 @@ func (s *SQLiteStore) ListHistoricalMatches(ctx context.Context, filter MatchFil
 		return make([]*HistoricalMatchRecord, 0), total, nil
 	}
 	var localStatsByGUID map[string]*MatchPlayerRecord
-	if cleanSortBy != "" && cleanSortBy != "date" && cleanSortBy != "time" && cleanSortBy != "timestamp" && cleanSortBy != "duration" {
+	switch cleanSortBy {
+	case "score", "pts", "points", "goals", "assists", "saves", "shots", "demos", "demos_inflicted":
 		localStatsByGUID = make(map[string]*MatchPlayerRecord)
 		if lpRows, lpErr := s.db.QueryContext(ctx, "SELECT match_guid, score, goals, assists, saves, shots, demos FROM match_players WHERE is_local = 1;"); lpErr == nil {
 			for lpRows.Next() {
@@ -475,11 +478,14 @@ func scanHistoricalMatchRows(ctx context.Context, rows *sql.Rows) ([]*Historical
 			replayStats, statsSync   sql.NullString
 			statsRetry               sql.NullInt64
 			replayName, replayDate   sql.NullString
-			dailyGameNum             sql.NullInt64
-			gameMode, sessionID      sql.NullString
-			bcGroupID                sql.NullString
-			createdAt, updatedAt     int64
-			outcome                  string
+			dailyGameNum                sql.NullInt64
+			gameMode, sessionID         sql.NullString
+			bcGroupID                   sql.NullString
+			lowFives, highFives         sql.NullInt64
+			fivesParsed                 sql.NullInt64
+			fivesEventsRaw              sql.NullString
+			createdAt, updatedAt        int64
+			outcome                     string
 		)
 		if err := rows.Scan(
 			&mr.MatchGUID, &mr.RecordStartTimestamp, &mr.MapName, &mr.Playlist, &mr.ReplayURL,
@@ -488,6 +494,7 @@ func scanHistoricalMatchRows(ctx context.Context, rows *sql.Rows) ([]*Historical
 			&mr.LastError, &blueScore, &orangeScore, &winnerTeam, &replayStats,
 			&syncedAt, &statsSync, &statsRetry,
 			&replayName, &replayDate, &dailyGameNum, &gameMode, &sessionID, &bcGroupID,
+			&lowFives, &highFives, &fivesParsed, &fivesEventsRaw,
 			&createdAt, &updatedAt, &outcome,
 		); err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
@@ -497,6 +504,7 @@ func scanHistoricalMatchRows(ctx context.Context, rows *sql.Rows) ([]*Historical
 		}
 		hydrateScannedMatchRecord(&mr, downloadedAt, uploadedAt, winnerTeam, syncedAt, blueScore, orangeScore, replayStats, statsSync, statsRetry, createdAt, updatedAt)
 		hydrateMatchOrgFields(&mr, replayName, replayDate, dailyGameNum, gameMode, sessionID, bcGroupID)
+		hydrateMatchFivesFields(&mr, lowFives, highFives, fivesParsed, fivesEventsRaw)
 		hist := &HistoricalMatchRecord{MatchRecord: mr, Result: outcome}
 		if mr.ReplayStatsJSON != "" {
 			var st ReplayMatchStats

@@ -6,8 +6,20 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/dank/rl-api-utils/internal/contracts"
+	"github.com/dank/rl-api-utils/internal/playertrack"
 	"github.com/dank/rl-api-utils/internal/storage"
 )
+
+type sessionDerivedStats struct {
+	mostPlayed     *MostPlayedPlaylistSummary
+	forStats       *storage.PlayerRoleStatsSummary
+	againstStats   *storage.PlayerRoleStatsSummary
+	partyTeammates []contracts.PartyTeammateSessionStats
+	localRanks     map[string]playertrack.PlayerPlaylistRank
+	totalLowFives  int
+	totalHighFives int
+}
 
 const historicalMatchBatchPageSize = 200
 
@@ -23,6 +35,10 @@ func cloneReplayMatchStats(stats *storage.ReplayMatchStats) *storage.ReplayMatch
 	if stats.Players != nil {
 		cp.Players = make([]storage.ReplayPlayerStats, len(stats.Players))
 		copy(cp.Players, stats.Players)
+	}
+	if stats.FivesEvents != nil {
+		cp.FivesEvents = make([]contracts.FivesEvent, len(stats.FivesEvents))
+		copy(cp.FivesEvents, stats.FivesEvents)
 	}
 	return &cp
 }
@@ -67,10 +83,15 @@ func (s *SessionTracker) AttachReplayTelemetry(matchGUID string, stats *storage.
 	s.replayTelemetry[strings.ToLower(guid)] = cloned
 
 	for _, m := range s.matches {
-		if m != nil && strings.EqualFold(strings.TrimSpace(m.MatchGUID), guid) && len(m.Players) == 0 && len(cloned.Players) > 0 {
-			m.Players = sessionPlayersFromReplay(cloned, s.getLocalPlayerIDsLocked())
+		if m != nil && strings.EqualFold(strings.TrimSpace(m.MatchGUID), guid) {
+			if len(m.Players) == 0 && len(cloned.Players) > 0 {
+				m.Players = sessionPlayersFromReplay(cloned, s.getLocalPlayerIDsLocked())
+			}
+			hydrateSessionMatchMetadata(m, nil, cloned)
+			hydrateSessionMatchFives(m, nil, cloned)
 		}
 	}
+	s.lastActivePartySig = s.computeActivePartySignatureLocked()
 	rec := s.buildSessionRecordLocked(nil)
 	s.mu.Unlock()
 
@@ -111,9 +132,33 @@ func sessionPlayersFromReplay(st *storage.ReplayMatchStats, localIDs []string) [
 		p.Stats.Saves = rp.Saves
 		p.Stats.Shots = rp.Shots
 		p.Stats.Demos = rp.Demos
+		p.LowFives = rp.LowFives
+		p.HighFives = rp.HighFives
 		if rp.Rank != nil {
 			p.Tier = rp.Rank.Tier
 			p.Division = rp.Rank.Division
+			if p.RankName == "" {
+				p.RankName = strings.TrimSpace(rp.Rank.Name)
+			}
+			if p.ShortRank == "" {
+				p.ShortRank = strings.TrimSpace(rp.Rank.ShortRank)
+			}
+			if p.MMR == 0 && rp.Rank.MMR > 0 {
+				p.MMR = rp.Rank.MMR
+			}
+			if p.Tier > 0 {
+				if p.Tier < 22 {
+					if resolvedDiv := storage.Resolve1BasedDivision(p.Division, p.RankName); resolvedDiv > 0 {
+						p.Division = resolvedDiv
+					}
+				}
+				if p.RankName == "" {
+					p.RankName = storage.FormatRankName(p.Tier, p.Division)
+				}
+				if p.ShortRank == "" {
+					p.ShortRank = storage.FormatShortRankName(p.Tier, p.Division)
+				}
+			}
 		}
 		out = append(out, p)
 	}
@@ -125,8 +170,9 @@ func computeSessionDerivedStats(
 	matches []*SessionMatchDetail,
 	localIDs []string,
 	store storage.StateStore,
-) (*MostPlayedPlaylistSummary, *storage.PlayerRoleStatsSummary, *storage.PlayerRoleStatsSummary) {
-	return computeSessionDerivedStatsWithCache(playlists, matches, localIDs, store, nil, nil, nil)
+	activeMatch *playertrack.CurrentMatchResponse,
+) sessionDerivedStats {
+	return computeSessionDerivedStatsWithCache(playlists, matches, localIDs, store, nil, nil, nil, activeMatch)
 }
 
 func computeSessionDerivedStatsWithCache(
@@ -137,15 +183,31 @@ func computeSessionDerivedStatsWithCache(
 	preloadedLocalIDs []string,
 	histByGUID map[string]*storage.HistoricalMatchRecord,
 	memTelemetry map[string]*storage.ReplayMatchStats,
-) (*MostPlayedPlaylistSummary, *storage.PlayerRoleStatsSummary, *storage.PlayerRoleStatsSummary) {
+	activeMatch *playertrack.CurrentMatchResponse,
+) sessionDerivedStats {
 	mostPlayed := computeMostPlayedPlaylist(playlists)
 	localSet := buildLocalIDSet(localIDs, preloadedLocalIDs, store)
+	if activeMatch != nil {
+		for _, id := range activeMatch.LocalPlayerIDs {
+			if trimmed := strings.TrimSpace(id); trimmed != "" {
+				localSet[trimmed] = true
+				localSet[strings.ToLower(trimmed)] = true
+			}
+		}
+		if activeMatch.LocalPlayer != nil {
+			if trimmed := strings.TrimSpace(activeMatch.LocalPlayer.PlayerID); trimmed != "" {
+				localSet[trimmed] = true
+				localSet[strings.ToLower(trimmed)] = true
+			}
+		}
+	}
 
 	if histByGUID == nil && store != nil && len(matches) > 0 {
 		histByGUID = batchLoadHistoricalMatches(context.Background(), store, matches)
 	}
 
 	var forAcc, againstAcc storage.RoleStatsAccumulator
+	var totalLowFives, totalHighFives int
 	for _, m := range matches {
 		if m == nil {
 			continue
@@ -158,6 +220,7 @@ func computeSessionDerivedStatsWithCache(
 		againstAcc.AddMatchOutcome(youWon, isDraw)
 
 		var telemetry *storage.ReplayMatchStats
+		var histMatch *storage.HistoricalMatchRecord
 		guid := strings.TrimSpace(m.MatchGUID)
 		if guid != "" && len(memTelemetry) > 0 {
 			if st, ok := memTelemetry[guid]; ok && st != nil {
@@ -166,11 +229,20 @@ func computeSessionDerivedStatsWithCache(
 				telemetry = st
 			}
 		}
-		if telemetry == nil && guid != "" && len(histByGUID) > 0 {
-			if hm := lookupHistoricalMatch(histByGUID, guid); hm != nil {
-				telemetry = extractReplayStatsFromHistorical(hm)
+		if guid != "" && len(histByGUID) > 0 {
+			histMatch = lookupHistoricalMatch(histByGUID, guid)
+			if telemetry == nil && histMatch != nil {
+				telemetry = extractReplayStatsFromHistorical(histMatch)
 			}
 		}
+
+		if len(m.Players) == 0 && telemetry != nil && len(telemetry.Players) > 0 {
+			m.Players = sessionPlayersFromReplay(telemetry, localIDs)
+		}
+		hydrateSessionMatchMetadata(m, histMatch, telemetry)
+		hydrateSessionMatchFives(m, histMatch, telemetry)
+		totalLowFives += m.LowFives
+		totalHighFives += m.HighFives
 
 		if telemetry != nil && len(telemetry.Players) > 0 {
 			accumulateReplayTelemetry(&forAcc, &againstAcc, telemetry, m, localTeam, localSet)
@@ -179,7 +251,95 @@ func computeSessionDerivedStatsWithCache(
 		accumulateMatchPlayersFallback(&forAcc, &againstAcc, m, localTeam, localSet)
 	}
 
-	return mostPlayed, forAcc.Finalize(0, 0), againstAcc.Finalize(0, 0)
+	partyTeammates := computeSessionPartyTeammates(matches, activeMatch, localSet, store)
+	localRanks := resolveLocalPlayerRanks(localIDs, preloadedLocalIDs, activeMatch, store)
+
+	return sessionDerivedStats{
+		mostPlayed:     mostPlayed,
+		forStats:       forAcc.Finalize(0, 0),
+		againstStats:   againstAcc.Finalize(0, 0),
+		partyTeammates: partyTeammates,
+		localRanks:     localRanks,
+		totalLowFives:  totalLowFives,
+		totalHighFives: totalHighFives,
+	}
+}
+
+func hydrateSessionMatchMetadata(m *SessionMatchDetail, hm *storage.HistoricalMatchRecord, telemetry *storage.ReplayMatchStats) {
+	if m == nil {
+		return
+	}
+	if strings.TrimSpace(m.MapName) == "" {
+		if telemetry != nil && strings.TrimSpace(telemetry.MapName) != "" {
+			m.MapName = strings.TrimSpace(telemetry.MapName)
+		} else if hm != nil && strings.TrimSpace(hm.MapName) != "" {
+			m.MapName = strings.TrimSpace(hm.MapName)
+		}
+	}
+	if !m.Overtime && telemetry != nil && telemetry.Overtime {
+		m.Overtime = true
+	}
+	if m.DurationSeconds <= 0 && telemetry != nil && telemetry.Duration > 0 {
+		m.DurationSeconds = int(telemetry.Duration)
+	}
+	if telemetry == nil || len(telemetry.Players) == 0 || len(m.Players) == 0 {
+		return
+	}
+	for i := range m.Players {
+		sp := &m.Players[i]
+		if sp.MMR != 0 || sp.Tier != 0 {
+			continue
+		}
+		for j := range telemetry.Players {
+			tp := &telemetry.Players[j]
+			if !matchesSessionPlayerToReplay(sp, tp) {
+				continue
+			}
+			if tp.Rank != nil {
+				tier := tp.Rank.Tier
+				div := tp.Rank.Division
+				rankName := strings.TrimSpace(tp.Rank.Name)
+				if rankName == "" {
+					rankName = strings.TrimSpace(tp.RankName)
+				}
+				shortRank := strings.TrimSpace(tp.Rank.ShortRank)
+				if shortRank == "" {
+					shortRank = strings.TrimSpace(tp.ShortRank)
+				}
+				mmr := tp.MMR
+				if mmr == 0 && tp.Rank.MMR > 0 {
+					mmr = tp.Rank.MMR
+				}
+				if tier > 0 {
+					if tier < 22 {
+						if resolvedDiv := storage.Resolve1BasedDivision(div, rankName); resolvedDiv > 0 {
+							div = resolvedDiv
+						}
+					}
+					if rankName == "" {
+						rankName = storage.FormatRankName(tier, div)
+					}
+					if shortRank == "" {
+						shortRank = storage.FormatShortRankName(tier, div)
+					}
+				}
+				sp.Tier = tier
+				sp.Division = div
+				sp.RankName = rankName
+				sp.ShortRank = shortRank
+				sp.MMR = mmr
+			} else if tp.MMR > 0 {
+				sp.MMR = tp.MMR
+				if strings.TrimSpace(tp.RankName) != "" {
+					sp.RankName = strings.TrimSpace(tp.RankName)
+				}
+				if strings.TrimSpace(tp.ShortRank) != "" {
+					sp.ShortRank = strings.TrimSpace(tp.ShortRank)
+				}
+			}
+			break
+		}
+	}
 }
 
 func buildLocalIDSet(localIDs, preloadedLocalIDs []string, store storage.StateStore) map[string]bool {
@@ -340,6 +500,7 @@ func accumulateReplayTelemetry(
 	if localRP != nil {
 		b, _ := json.Marshal(localRP)
 		forAcc.AddPlayerBoxAndTelemetry(localRP.Score, localRP.Goals, localRP.Assists, localRP.Saves, localRP.Shots, localRP.Demos, string(b))
+		forAcc.AddPlayerFives(localRP.LowFives, localRP.HighFives)
 	} else {
 		forAcc.AddPlayerBoxAndTelemetry(0, 0, 0, 0, 0, 0, "")
 	}
@@ -348,6 +509,7 @@ func accumulateReplayTelemetry(
 		for _, op := range oppRPs {
 			b, _ := json.Marshal(op)
 			againstAcc.AddPlayerBoxAndTelemetry(op.Score, op.Goals, op.Assists, op.Saves, op.Shots, op.Demos, string(b))
+			againstAcc.AddPlayerFives(op.LowFives, op.HighFives)
 		}
 	} else {
 		oppGoals := m.OrangeScore
@@ -366,7 +528,7 @@ func accumulateMatchPlayersFallback(
 ) {
 	var localPlayer *SessionMatchPlayer
 	var localLocked bool
-	var oppScore, oppGoals, oppAssists, oppSaves, oppShots, oppDemos, oppCount int
+	var oppScore, oppGoals, oppAssists, oppSaves, oppShots, oppDemos, oppLowFives, oppHighFives, oppCount int
 
 	for i := range m.Players {
 		p := &m.Players[i]
@@ -383,6 +545,8 @@ func accumulateMatchPlayersFallback(
 			oppSaves += p.Stats.Saves
 			oppShots += p.Stats.Shots
 			oppDemos += p.Stats.Demos
+			oppLowFives += p.LowFives
+			oppHighFives += p.HighFives
 		}
 	}
 
@@ -396,6 +560,7 @@ func accumulateMatchPlayersFallback(
 			localPlayer.Stats.Demos,
 			"",
 		)
+		forAcc.AddPlayerFives(localPlayer.LowFives, localPlayer.HighFives)
 	} else {
 		myGoals := m.BlueScore
 		if localTeam == 1 {
@@ -411,4 +576,5 @@ func accumulateMatchPlayersFallback(
 		}
 	}
 	againstAcc.AddPlayerBoxAndTelemetry(oppScore, oppGoals, oppAssists, oppSaves, oppShots, oppDemos, "")
+	againstAcc.AddPlayerFives(oppLowFives, oppHighFives)
 }

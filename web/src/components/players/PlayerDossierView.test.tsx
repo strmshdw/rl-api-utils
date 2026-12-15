@@ -350,4 +350,111 @@ describe('PlayerDossierView', () => {
     expect(rec.upload_status).toBe('PENDING');
     expect(rec.stats?.map_name).toBe('');
   });
+
+  it('renders only the inspected player low/high fives on PlayerMatchHistoryList rows instead of match totals', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/matches')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              matches: [
+                {
+                  match_guid: 'm-fives-player-has-one',
+                  map_name: 'DFH Stadium',
+                  playlist: 11,
+                  blue_score: 4,
+                  orange_score: 2,
+                  low_fives: 3,
+                  high_fives: 1,
+                  created_at: '2026-10-15T18:00:00Z',
+                  updated_at: '2026-10-15T18:00:00Z',
+                  role: 'teammate',
+                  result: 'victory',
+                  local_result: 'victory',
+                  player_stats: {
+                    match_guid: 'm-fives-player-has-one',
+                    player_id: 'Steam|TestPilot|0',
+                    team_num: 0,
+                    is_local: false,
+                    won: true,
+                    score: 500,
+                    goals: 2,
+                    assists: 1,
+                    saves: 1,
+                    shots: 4,
+                    demos: 0,
+                    low_fives: 1,
+                    high_fives: 0,
+                  },
+                },
+                {
+                  match_guid: 'm-fives-other-player-only',
+                  map_name: 'Mannfield',
+                  playlist: 11,
+                  blue_score: 3,
+                  orange_score: 1,
+                  low_fives: 2,
+                  high_fives: 1,
+                  created_at: '2026-10-15T17:00:00Z',
+                  updated_at: '2026-10-15T17:00:00Z',
+                  role: 'teammate',
+                  result: 'victory',
+                  local_result: 'victory',
+                  player_stats: {
+                    match_guid: 'm-fives-other-player-only',
+                    player_id: 'Steam|TestPilot|0',
+                    team_num: 0,
+                    is_local: false,
+                    won: true,
+                    score: 390,
+                    goals: 1,
+                    assists: 1,
+                    saves: 2,
+                    shots: 3,
+                    demos: 1,
+                    low_fives: 0,
+                    high_fives: 0,
+                  },
+                },
+              ],
+              total: 2,
+              limit: 20,
+              offset: 0,
+            }),
+          } as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ...BASE_PROFILE,
+            total_low_fives: 1,
+            total_high_fives: 0,
+            with_you_stats: emptyRoleStats(2, 2, 0, { total_low_fives: 1, total_high_fives: 0 }),
+            against_you_stats: emptyRoleStats(0, 0, 0),
+          }),
+        } as Response;
+      }),
+    );
+
+    const { container } = await mount(
+      <DashboardProvider>
+        <PlayerDossierView playerId="Steam|TestPilot|0" playerName="TestPilot" />
+      </DashboardProvider>,
+    );
+    await flush(10);
+
+    const matchRows = Array.from(container.querySelectorAll<HTMLElement>('[data-testid="profile-match-row"]'));
+    expect(matchRows).toHaveLength(2);
+    // Row 1: inspected player has LF 1, HF 0 (NOT match total LF 3 / HF 1)
+    expect(matchRows[0].textContent).toContain('LF 1');
+    expect(matchRows[0].textContent).not.toContain('LF 3');
+    expect(matchRows[0].textContent).not.toContain('HF 1');
+    // Row 2: inspected player has 0 fives despite match total LF 2 / HF 1 -> no fives badge
+    expect(matchRows[1].querySelector('[data-testid="fives-count-badges"]')).toBeNull();
+  });
 });

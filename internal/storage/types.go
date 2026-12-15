@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/dank/rl-api-utils/internal/contracts"
 	"github.com/dank/rl-api-utils/internal/domain"
 )
 
@@ -87,10 +88,15 @@ type MatchRecord struct {
 	ReplayDateKey        string          `json:"replay_date_key,omitempty"`
 	DailyGameNum         int             `json:"daily_game_num,omitempty"`
 	GameMode             string          `json:"game_mode,omitempty"`
-	SessionID            string          `json:"session_id,omitempty"`
-	BallchasingGroupID   string          `json:"ballchasing_group_id,omitempty"`
-	CreatedAt            time.Time       `json:"created_at"`
-	UpdatedAt            time.Time       `json:"updated_at"`
+	SessionID            string                 `json:"session_id,omitempty"`
+	BallchasingGroupID   string                 `json:"ballchasing_group_id,omitempty"`
+	LowFives             int                    `json:"low_fives"`
+	HighFives            int                    `json:"high_fives"`
+	FivesParsed          bool                   `json:"fives_parsed"`
+	FivesParseFailed     bool                   `json:"-"`
+	FivesEvents          []contracts.FivesEvent `json:"fives_events,omitempty"`
+	CreatedAt            time.Time              `json:"created_at"`
+	UpdatedAt            time.Time              `json:"updated_at"`
 }
 
 // MatchPlayerRecord represents an individual player's participation, box score, and telemetry in a match.
@@ -108,6 +114,8 @@ type MatchPlayerRecord struct {
 	Saves      int    `json:"saves"`
 	Shots      int    `json:"shots"`
 	Demos      int    `json:"demos"`
+	LowFives   int    `json:"low_fives"`
+	HighFives  int    `json:"high_fives"`
 	CarName    string `json:"car_name"`
 	StatsJSON  string `json:"stats_json,omitempty"`
 }
@@ -137,6 +145,8 @@ type PlayerRoleStatsSummary struct {
 	TotalShots            int     `json:"total_shots"`
 	TotalDemosInflicted   int     `json:"total_demos_inflicted"`
 	TotalDemosTaken       int     `json:"total_demos_taken"`
+	TotalLowFives         int     `json:"total_low_fives"`
+	TotalHighFives        int     `json:"total_high_fives"`
 	AvgScore              float64 `json:"avg_score"`
 	AvgGoals              float64 `json:"avg_goals"`
 	AvgAssists            float64 `json:"avg_assists"`
@@ -207,6 +217,8 @@ type ReplayPlayerStats struct {
 	Saves               int                      `json:"saves"`
 	Shots               int                      `json:"shots"`
 	Demos               int                      `json:"demos,omitempty"`
+	LowFives            int                      `json:"low_fives"`
+	HighFives           int                      `json:"high_fives"`
 	IsBot               bool                     `json:"is_bot"`
 	IsLocal             bool                     `json:"is_local,omitempty"`
 	CarID               int                      `json:"car_id,omitempty"`
@@ -238,9 +250,13 @@ type ReplayMatchStats struct {
 	Overtime       bool                `json:"overtime"`
 	Date           string              `json:"date"`
 	Players        []ReplayPlayerStats `json:"players"`
-	BallchasingID  string              `json:"ballchasing_id,omitempty"`
-	BallchasingURL string              `json:"ballchasing_url,omitempty"`
-	RawJSON        string              `json:"raw_json,omitempty"`
+	BallchasingID  string                 `json:"ballchasing_id,omitempty"`
+	BallchasingURL string                 `json:"ballchasing_url,omitempty"`
+	LowFives       int                    `json:"low_fives,omitempty"`
+	HighFives      int                    `json:"high_fives,omitempty"`
+	FivesParsed    bool                   `json:"fives_parsed,omitempty"`
+	FivesEvents    []contracts.FivesEvent `json:"fives_events,omitempty"`
+	RawJSON        string                 `json:"raw_json,omitempty"`
 }
 
 // MatchFilter specifies search, filtering, sorting, and pagination criteria for historical matches.
@@ -345,6 +361,8 @@ type PlayerSummary struct {
 	OpponentWins          int                     `json:"opponent_wins"`
 	OpponentLosses        int                     `json:"opponent_losses"`
 	RelationshipTag       string                  `json:"relationship_tag,omitempty"`
+	TotalLowFives         int                     `json:"total_low_fives"`
+	TotalHighFives        int                     `json:"total_high_fives"`
 	WithYouStats          *PlayerRoleStatsSummary `json:"with_you_stats,omitempty"`
 	AgainstYouStats       *PlayerRoleStatsSummary `json:"against_you_stats,omitempty"`
 }
@@ -437,6 +455,24 @@ type StateStore interface {
 // pruning the oldest stored match/replay records to enforce replay history limits.
 type MatchPruner interface {
 	PruneOldestMatches(ctx context.Context, count int) (int, error)
+}
+
+// MatchFivesUpdateResult summarizes an idempotent SaveMatchFives write.
+type MatchFivesUpdateResult struct {
+	MatchGUID      string                 `json:"match_guid"`
+	LowFives       int                    `json:"low_fives"`
+	HighFives      int                    `json:"high_fives"`
+	FivesParsed    bool                   `json:"fives_parsed"`
+	FivesEvents    []contracts.FivesEvent `json:"fives_events"`
+	PlayersUpdated int                    `json:"players_updated"`
+}
+
+// MatchFivesStore is an optional interface implemented by StateStore backends supporting
+// Low Five & High Five persistence and backfill queries.
+type MatchFivesStore interface {
+	SaveMatchFives(ctx context.Context, matchGUID string, payload *contracts.MatchFivesPayload) (*MatchFivesUpdateResult, error)
+	MarkMatchFivesParseError(ctx context.Context, matchGUID string) error
+	ListMatchesPendingFives(ctx context.Context, limit int) ([]*MatchRecord, error)
 }
 
 // DailyCounterRecord persists monotonic daily sequence counters (e.g. "game", "session") keyed by YYYY_MM_DD.

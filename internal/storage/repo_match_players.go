@@ -66,9 +66,9 @@ func (s *SQLiteStore) SaveMatchPlayers(ctx context.Context, matchGUID string, pl
 	const query = `
 	INSERT INTO match_players (
 		match_guid, player_id, team_num, is_local, won,
-		score, goals, assists, saves, shots, demos,
+		score, goals, assists, saves, shots, demos, low_fives, high_fives,
 		car_name, stats_json
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(match_guid, player_id) DO UPDATE SET
 		team_num = excluded.team_num,
 		is_local = excluded.is_local,
@@ -79,6 +79,8 @@ func (s *SQLiteStore) SaveMatchPlayers(ctx context.Context, matchGUID string, pl
 		saves = excluded.saves,
 		shots = excluded.shots,
 		demos = excluded.demos,
+		low_fives = CASE WHEN excluded.low_fives > 0 THEN excluded.low_fives ELSE match_players.low_fives END,
+		high_fives = CASE WHEN excluded.high_fives > 0 THEN excluded.high_fives ELSE match_players.high_fives END,
 		car_name = CASE WHEN excluded.car_name != '' THEN excluded.car_name ELSE match_players.car_name END,
 		stats_json = CASE WHEN excluded.stats_json != '' THEN excluded.stats_json ELSE match_players.stats_json END;
 	`
@@ -106,7 +108,7 @@ func (s *SQLiteStore) SaveMatchPlayers(ctx context.Context, matchGUID string, pl
 		}
 		if _, err := stmt.ExecContext(ctx,
 			matchGUID, p.PlayerID, p.TeamNum, isLocal, wonVal,
-			p.Score, p.Goals, p.Assists, p.Saves, p.Shots, p.Demos,
+			p.Score, p.Goals, p.Assists, p.Saves, p.Shots, p.Demos, p.LowFives, p.HighFives,
 			p.CarName, p.StatsJSON,
 		); err != nil {
 			return fmt.Errorf("failed to save match player %s in %s: %w", p.PlayerID, matchGUID, err)
@@ -124,7 +126,7 @@ func (s *SQLiteStore) GetMatchPlayers(ctx context.Context, matchGUID string) ([]
 	const query = `
 	SELECT mp.match_guid, mp.player_id, COALESCE(p.platform, ''), COALESCE(p.player_name, ''),
 	       mp.team_num, mp.is_local, mp.won,
-	       mp.score, mp.goals, mp.assists, mp.saves, mp.shots, mp.demos,
+	       mp.score, mp.goals, mp.assists, mp.saves, mp.shots, mp.demos, mp.low_fives, mp.high_fives,
 	       mp.car_name, mp.stats_json
 	FROM match_players mp
 	LEFT JOIN players p ON mp.player_id = p.player_id
@@ -147,7 +149,7 @@ func (s *SQLiteStore) GetMatchPlayers(ctx context.Context, matchGUID string) ([]
 		if err := rows.Scan(
 			&mp.MatchGUID, &mp.PlayerID, &mp.Platform, &mp.PlayerName,
 			&mp.TeamNum, &isLocal, &wonVal,
-			&mp.Score, &mp.Goals, &mp.Assists, &mp.Saves, &mp.Shots, &mp.Demos,
+			&mp.Score, &mp.Goals, &mp.Assists, &mp.Saves, &mp.Shots, &mp.Demos, &mp.LowFives, &mp.HighFives,
 			&mp.CarName, &mp.StatsJSON,
 		); err != nil {
 			return nil, fmt.Errorf("failed to scan match player row: %w", err)
@@ -199,9 +201,10 @@ func (s *SQLiteStore) ListPlayerMatches(ctx context.Context, playerID string, fi
 	       m.last_error, m.blue_score, m.orange_score, m.winner_team, m.replay_stats_json,
 	       m.synced_at, m.stats_sync_status, m.stats_retry_count,
 	       m.replay_name, m.replay_date_key, m.daily_game_num, m.game_mode, m.session_id, m.ballchasing_group_id,
+	       m.low_fives, m.high_fives, m.fives_parsed, m.fives_events_json,
 	       m.created_at, m.updated_at,
 	       mp.player_id, mp.team_num, mp.is_local, mp.won, mp.score, mp.goals, mp.assists,
-	       mp.saves, mp.shots, mp.demos, mp.car_name, mp.stats_json,
+	       mp.saves, mp.shots, mp.demos, mp.low_fives, mp.high_fives, mp.car_name, mp.stats_json,
 	       COALESCE((SELECT lp.team_num FROM match_players lp WHERE lp.match_guid = m.match_guid AND lp.is_local = 1 LIMIT 1), -1) AS local_team
 	FROM match_players mp
 	JOIN matches m ON mp.match_guid = m.match_guid
@@ -244,14 +247,18 @@ func (s *SQLiteStore) ListPlayerMatches(ctx context.Context, playerID string, fi
 			replayName    sql.NullString
 			replayDateKey sql.NullString
 			dailyGameNum  sql.NullInt64
-			gameMode      sql.NullString
-			sessionID     sql.NullString
-			bcGroupID     sql.NullString
-			createdAt     int64
-			updatedAt     int64
-			isLocal       int
-			wonVal        sql.NullInt64
-			localTeam     int
+			gameMode        sql.NullString
+			sessionID       sql.NullString
+			bcGroupID       sql.NullString
+			mLowFives       sql.NullInt64
+			mHighFives      sql.NullInt64
+			mFivesParsed    sql.NullInt64
+			mFivesEventsRaw sql.NullString
+			createdAt       int64
+			updatedAt       int64
+			isLocal         int
+			wonVal          sql.NullInt64
+			localTeam       int
 		)
 		if err := rows.Scan(
 			&mr.MatchGUID, &mr.RecordStartTimestamp, &mr.MapName, &mr.Playlist, &mr.ReplayURL,
@@ -260,15 +267,17 @@ func (s *SQLiteStore) ListPlayerMatches(ctx context.Context, playerID string, fi
 			&mr.LastError, &blueScore, &orangeScore, &winnerTeam, &replayStats,
 			&syncedAt, &statsSync, &statsRetry,
 			&replayName, &replayDateKey, &dailyGameNum, &gameMode, &sessionID, &bcGroupID,
+			&mLowFives, &mHighFives, &mFivesParsed, &mFivesEventsRaw,
 			&createdAt, &updatedAt,
 			&mp.PlayerID, &mp.TeamNum, &isLocal, &wonVal, &mp.Score, &mp.Goals, &mp.Assists,
-			&mp.Saves, &mp.Shots, &mp.Demos, &mp.CarName, &mp.StatsJSON,
+			&mp.Saves, &mp.Shots, &mp.Demos, &mp.LowFives, &mp.HighFives, &mp.CarName, &mp.StatsJSON,
 			&localTeam,
 		); err != nil {
 			return nil, 0, fmt.Errorf("failed to scan player match detail: %w", err)
 		}
 		hydrateScannedMatchRecord(&mr, downloadedAt, uploadedAt, winnerTeam, syncedAt, blueScore, orangeScore, replayStats, statsSync, statsRetry, createdAt, updatedAt)
 		hydrateMatchOrgFields(&mr, replayName, replayDateKey, dailyGameNum, gameMode, sessionID, bcGroupID)
+		hydrateMatchFivesFields(&mr, mLowFives, mHighFives, mFivesParsed, mFivesEventsRaw)
 		mp.MatchGUID = mr.MatchGUID
 		mp.IsLocal = isLocal == 1
 		if wonVal.Valid {

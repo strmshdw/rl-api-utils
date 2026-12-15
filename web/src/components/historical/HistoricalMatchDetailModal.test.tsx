@@ -402,4 +402,46 @@ describe('HistoricalMatchDetailModal', () => {
 
     fetchSpy.mockRestore();
   });
+
+  it('normalizes canonical ev.player_id via onlineIdOf on celebration chips, keeps RANK · DIV header single-line, and hides UNRANKED as "—"', async () => {
+    const matchWithEvents: HistoricalMatchRecord = {
+      ...SAMPLE_HISTORICAL_MATCH,
+      low_fives: 1,
+      high_fives: 0,
+      fives_parsed: true,
+      fives_events: [
+        {
+          type: 'low_five',
+          timestamp_seconds: 76.1,
+          frame: 1200,
+          player_name: 'OldAliasName',
+          player_id: 'Steam|steam_p1|0',
+          team: 0,
+        },
+      ],
+    };
+
+    const { container } = await mount(
+      <HistoricalMatchDetailModal
+        match={matchWithEvents}
+        onClose={vi.fn()}
+        localPlayerIds={new Set(['steam_p1'])}
+      />,
+    );
+
+    // Celebration event chip matched canonical "Steam|steam_p1|0" against p.online_id "steam_p1" -> displays "You"
+    const chip = container.querySelector('[data-testid="fives-event-chip-low_five"]')!;
+    expect(chip).not.toBeNull();
+    expect(chip.textContent).toContain('You');
+    expect(chip.textContent).not.toContain('OldAliasName');
+
+    // RANK · DIV header stays single-line via whitespace-nowrap and PlayerTwo (unranked) displays "—" instead of UNRANKED
+    const scoreboard = container.querySelector('[role="region"][aria-label="Core match scoreboard"]')!;
+    const rankHeader = Array.from(scoreboard.querySelectorAll('span')).find(
+      (s) => s.textContent?.trim() === 'RANK · DIV',
+    )!;
+    expect(rankHeader.className).toContain('whitespace-nowrap');
+    expect(scoreboard.textContent).not.toContain('UNRANKED');
+    expect(scoreboard.querySelector('[title="Unranked"]')?.textContent).toBe('—');
+  });
 });

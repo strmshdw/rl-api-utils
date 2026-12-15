@@ -16,6 +16,7 @@ const matchSelectCols = `match_guid, record_start_timestamp, map_name, playlist,
        last_error, blue_score, orange_score, winner_team, replay_stats_json,
        synced_at, stats_sync_status, stats_retry_count,
        replay_name, replay_date_key, daily_game_num, game_mode, session_id, ballchasing_group_id,
+       low_fives, high_fives, fives_parsed, fives_events_json,
        created_at, updated_at`
 
 type scannable interface {
@@ -473,6 +474,10 @@ func scanMatchRecord(s scannable) (*MatchRecord, error) {
 		gameMode        sql.NullString
 		sessionID       sql.NullString
 		bcGroupID       sql.NullString
+		lowFives        sql.NullInt64
+		highFives       sql.NullInt64
+		fivesParsed     sql.NullInt64
+		fivesEventsJSON sql.NullString
 		createdAt       int64
 		updatedAt       int64
 	)
@@ -483,6 +488,7 @@ func scanMatchRecord(s scannable) (*MatchRecord, error) {
 		&r.LastError, &blueScore, &orangeScore, &winnerTeam, &replayStatsJSON,
 		&syncedAt, &statsSyncStatus, &statsRetryCount,
 		&replayName, &replayDateKey, &dailyGameNum, &gameMode, &sessionID, &bcGroupID,
+		&lowFives, &highFives, &fivesParsed, &fivesEventsJSON,
 		&createdAt, &updatedAt,
 	)
 	if err != nil {
@@ -490,7 +496,28 @@ func scanMatchRecord(s scannable) (*MatchRecord, error) {
 	}
 	hydrateScannedMatchRecord(&r, downloadedAt, uploadedAt, winnerTeam, syncedAt, blueScore, orangeScore, replayStatsJSON, statsSyncStatus, statsRetryCount, createdAt, updatedAt)
 	hydrateMatchOrgFields(&r, replayName, replayDateKey, dailyGameNum, gameMode, sessionID, bcGroupID)
+	hydrateMatchFivesFields(&r, lowFives, highFives, fivesParsed, fivesEventsJSON)
 	return &r, nil
+}
+
+func hydrateMatchFivesFields(
+	r *MatchRecord,
+	lowFives, highFives, fivesParsed sql.NullInt64,
+	fivesEventsJSON sql.NullString,
+) {
+	if lowFives.Valid {
+		r.LowFives = int(lowFives.Int64)
+	}
+	if highFives.Valid {
+		r.HighFives = int(highFives.Int64)
+	}
+	if fivesParsed.Valid {
+		r.FivesParsed = fivesParsed.Int64 > 0
+		r.FivesParseFailed = fivesParsed.Int64 < 0
+	}
+	if fivesEventsJSON.Valid && strings.TrimSpace(fivesEventsJSON.String) != "" {
+		r.FivesEvents = parseFivesEventsJSON(fivesEventsJSON.String)
+	}
 }
 
 func hydrateMatchOrgFields(

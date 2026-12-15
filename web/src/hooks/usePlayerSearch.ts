@@ -14,7 +14,10 @@ export type PlayerSortField =
   | 'mmr'
   | 'against_wr'
   | 'with_pts'
-  | 'vs_pts';
+  | 'vs_pts'
+  | 'fives'
+  | 'low_fives'
+  | 'high_fives';
 export type SortOrder = 'asc' | 'desc';
 export type RoleFilter = 'all' | 'frequent' | 'teammate' | 'opponent' | 'synergy';
 
@@ -119,6 +122,9 @@ export function usePlayerSearch(options: UsePlayerSearchOptions = {}) {
     else if (sort === 'against_wr' || sort === 'vs_win_rate') backendSort = 'opponent_wr';
     else if (sort === 'with_pts') backendSort = 'with_pts';
     else if (sort === 'vs_pts') backendSort = 'vs_pts';
+    else if (sort === 'fives') backendSort = 'fives';
+    else if (sort === 'low_fives') backendSort = 'low_fives';
+    else if (sort === 'high_fives') backendSort = 'high_fives';
 
     async function executeSearch() {
       setIsLoading(true);

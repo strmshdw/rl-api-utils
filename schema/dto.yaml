@@ -158,3 +158,61 @@ dtos:
       - { name: HotStreakMinWins,        go_type: int,     ts_type: number,  json: hot_streak_min_wins,        yaml: hot_streak_min_wins }
       - { name: ShowTeammateOffModePeak, go_type: bool,    ts_type: boolean, json: show_teammate_off_mode_peak,yaml: show_teammate_off_mode_peak }
       - { name: RelationshipMinGames,    go_type: int,     ts_type: number,  json: relationship_min_games,     yaml: relationship_min_games }
+
+  - name: FivesEvent
+    ts_name: FivesEvent
+    doc: "Timestamped Low Five or High Five celebration event extracted from a replay."
+    fields:
+      - { name: Type,             go_type: string,  ts_type: "'low_five' | 'high_five'", json: type }
+      - { name: TimestampSeconds, go_type: float64, ts_type: number,                     json: timestamp_seconds }
+      - { name: Frame,            go_type: int,     ts_type: number,                     json: frame }
+      - { name: PlayerName,       go_type: string,  ts_type: string,                     json: player_name }
+      - { name: PlayerID,         go_type: string,  ts_type: "string?",                  json: player_id, omitempty: true }
+      - { name: Team,             go_type: int,     ts_type: number,                     json: team }
+
+  - name: MatchPlayerFivesInput
+    ts_name: MatchPlayerFivesInput
+    doc: "Per-player Low Five and High Five counts reported for a match."
+    fields:
+      - { name: PlayerID,   go_type: string, ts_type: "string?", json: player_id, omitempty: true }
+      - { name: PlayerName, go_type: string, ts_type: string,    json: player_name }
+      - { name: Team,       go_type: int,    ts_type: number,    json: team }
+      - { name: LowFives,   go_type: int,    ts_type: number,    json: low_fives }
+      - { name: HighFives,  go_type: int,    ts_type: number,    json: high_fives }
+
+  - name: MatchFivesPayload
+    ts_name: MatchFivesPayload
+    doc: "Idempotent payload carrying per-player Low Five/High Five counts and celebration events for a match."
+    fields:
+      - { name: Players, go_type: "[]MatchPlayerFivesInput", ts_type: "MatchPlayerFivesInput[]", json: players }
+      - { name: Events,  go_type: "[]FivesEvent",            ts_type: "FivesEvent[]",            json: events }
+
+  - name: PartyTeammateSessionStats
+    ts_name: PartyTeammateSessionStats
+    doc: "Aggregated current-session stats, W-L record, and rank snapshot for a detected party teammate."
+    fields:
+      - { name: PlayerID,         go_type: string,                          ts_type: string,                                json: player_id }
+      - { name: Platform,         go_type: string,                          ts_type: string,                                json: platform }
+      - { name: Name,             go_type: string,                          ts_type: string,                                json: name }
+      - { name: IsInCurrentMatch, go_type: bool,                            ts_type: boolean,                               json: is_in_current_match }
+      - { name: GamesTogether,    go_type: int,                             ts_type: number,                                json: games_together }
+      - { name: WinsTogether,     go_type: int,                             ts_type: number,                                json: wins_together }
+      - { name: LossesTogether,   go_type: int,                             ts_type: number,                                json: losses_together }
+      - { name: WinRate,          go_type: float64,                         ts_type: number,                                json: win_rate }
+      - { name: Score,            go_type: int,                             ts_type: number,                                json: score }
+      - { name: Goals,            go_type: int,                             ts_type: number,                                json: goals }
+      - { name: Assists,          go_type: int,                             ts_type: number,                                json: assists }
+      - { name: Saves,            go_type: int,                             ts_type: number,                                json: saves }
+      - { name: Shots,            go_type: int,                             ts_type: number,                                json: shots }
+      - { name: Demos,            go_type: int,                             ts_type: number,                                json: demos }
+      - { name: LowFives,         go_type: int,                             ts_type: number,                                json: low_fives }
+      - { name: HighFives,        go_type: int,                             ts_type: number,                                json: high_fives }
+      - { name: AvgScore,         go_type: float64,                         ts_type: number,                                json: avg_score }
+      - { name: AvgGoals,         go_type: float64,                         ts_type: number,                                json: avg_goals }
+      - { name: AvgAssists,       go_type: float64,                         ts_type: number,                                json: avg_assists }
+      - { name: AvgSaves,         go_type: float64,                         ts_type: number,                                json: avg_saves }
+      - { name: AvgShots,         go_type: float64,                         ts_type: number,                                json: avg_shots }
+      - { name: AvgDemos,         go_type: float64,                         ts_type: number,                                json: avg_demos }
+      - { name: ShootingPct,      go_type: float64,                         ts_type: number,                                json: shooting_pct }
+      - { name: CurrentRank,      go_type: "*PlayerPlaylistRank",           ts_type: "PlayerPlaylistRank?",                 json: current_rank, omitempty: true }
+      - { name: Ranks,            go_type: "map[string]PlayerPlaylistRank", ts_type: "Record<string, PlayerPlaylistRank>?", json: ranks, omitempty: true }

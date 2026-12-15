@@ -11,6 +11,7 @@ import {
 import type { QaShowroomPreset } from './ReplayViewerToolbar';
 import {
   containPopoverRequests,
+  extractFivesFromStoreMeta,
   hasStudioWorldStateEdits,
   installExternalLoadObserver,
   installProfileSyncWrappers,
@@ -18,10 +19,13 @@ import {
   installUnifiedDropzoneBridge,
   loadTypedFileIntoViewer,
   redockPopoverPanels,
+  seekViewerToTime,
+  type ExtractedStoreFives,
 } from './replayViewerBridge';
 
 export {
   containPopoverRequests,
+  extractFivesFromStoreMeta,
   hasStudioWorldStateEdits,
   installExternalLoadObserver,
   installProfileSyncWrappers,
@@ -29,6 +33,8 @@ export {
   installUnifiedDropzoneBridge,
   loadTypedFileIntoViewer,
   redockPopoverPanels,
+  seekViewerToTime,
+  type ExtractedStoreFives,
 };
 
 export const VIEWER_SDK_WASM_URL = '/viewer-sdk/wasm/rl_boxcars_v4.wasm';
@@ -40,6 +46,12 @@ export interface SdkSyncedState {
   hitboxesVisible?: boolean;
 }
 
+export interface ReplaySeekRequest {
+  readonly seconds: number;
+  readonly seq: number;
+  readonly label?: string;
+}
+
 export interface ReplayLoadInput {
   readonly id: number;
   readonly filename: string;
@@ -47,10 +59,12 @@ export interface ReplayLoadInput {
   readonly file?: File;
   readonly appendSeries?: boolean;
   readonly extraFiles?: readonly File[];
+  readonly serverBacked?: boolean;
 }
 
 export interface ReplayViewerStageProps {
   loadInput: ReplayLoadInput | null;
+  seekRequest?: ReplaySeekRequest | null;
   profile: RLViewerProfile;
   arenaTheme: ArenaThemeId;
   glassPreset: GlassPresetId;
@@ -64,6 +78,7 @@ export interface ReplayViewerStageProps {
     physicsEngine: 'rapier' | 'builtin',
   ) => void;
   onReplayLoaded?: (notice?: string) => void;
+  onFivesExtracted?: (result: ExtractedStoreFives & { fromServerBacked: boolean }) => void;
   onSdkStateSync?: (patch: SdkSyncedState) => void;
   onExternalLocalLoad?: (filename?: string) => void;
   onExternalFilesSelected?: (files: File[]) => void;
@@ -80,6 +95,7 @@ export interface ReplayViewerStageProps {
  */
 const ReplayViewerStage: React.FC<ReplayViewerStageProps> = ({
   loadInput,
+  seekRequest,
   profile,
   arenaTheme,
   glassPreset,
@@ -89,6 +105,7 @@ const ReplayViewerStage: React.FC<ReplayViewerStageProps> = ({
   theaterMode,
   onViewerReady,
   onReplayLoaded,
+  onFivesExtracted,
   onSdkStateSync,
   onExternalLocalLoad,
   onExternalFilesSelected,
@@ -100,6 +117,7 @@ const ReplayViewerStage: React.FC<ReplayViewerStageProps> = ({
   const shadowRef = useRef<ShadowRoot | null>(null);
   const loadGenRef = useRef(0);
   const lastLoadedIdRef = useRef<number>(-1);
+  const lastAppliedSeekSeqRef = useRef<number>(-1);
   const hostLoadingRef = useRef(false);
 
   // Value-comparison refs prevent double SDK calls when syncing back from SDK HUD / Palette / Layouts.
@@ -110,6 +128,7 @@ const ReplayViewerStage: React.FC<ReplayViewerStageProps> = ({
   const callbacksRef = useRef({
     onViewerReady,
     onReplayLoaded,
+    onFivesExtracted,
     onSdkStateSync,
     onExternalLocalLoad,
     onExternalFilesSelected,
@@ -119,6 +138,7 @@ const ReplayViewerStage: React.FC<ReplayViewerStageProps> = ({
   callbacksRef.current = {
     onViewerReady,
     onReplayLoaded,
+    onFivesExtracted,
     onSdkStateSync,
     onExternalLocalLoad,
     onExternalFilesSelected,
@@ -138,6 +158,9 @@ const ReplayViewerStage: React.FC<ReplayViewerStageProps> = ({
   const latestInputRef = useRef<ReplayLoadInput | null>(loadInput);
   latestInputRef.current = loadInput;
 
+  const latestSeekRef = useRef<ReplaySeekRequest | null | undefined>(seekRequest);
+  latestSeekRef.current = seekRequest;
+
   const executeLoad = async (viewer: RLReplayViewer, input: ReplayLoadInput) => {
     if (viewer.isDisposed() || lastLoadedIdRef.current === input.id) return;
     lastLoadedIdRef.current = input.id;
@@ -155,6 +178,26 @@ const ReplayViewerStage: React.FC<ReplayViewerStageProps> = ({
       }
       if (gen !== loadGenRef.current || viewer.isDisposed()) return;
       redockPopoverPanels(viewer);
+
+      if (!input.appendSeries) {
+        const pendingSeek = latestSeekRef.current;
+        if (pendingSeek && pendingSeek.seq !== lastAppliedSeekSeqRef.current) {
+          lastAppliedSeekSeqRef.current = pendingSeek.seq;
+          seekViewerToTime(viewer, pendingSeek.seconds);
+          if (pendingSeek.label) {
+            notice = `JUMPED TO ${pendingSeek.label}`;
+          }
+        }
+
+        const extracted = extractFivesFromStoreMeta(viewer.pipeline?.store?.meta);
+        if (extracted) {
+          callbacksRef.current.onFivesExtracted?.({
+            ...extracted,
+            fromServerBacked: Boolean(input.serverBacked),
+          });
+        }
+      }
+
       callbacksRef.current.onReplayLoaded?.(notice);
     } catch (err) {
       if (gen !== loadGenRef.current || viewer.isDisposed()) return;
@@ -331,6 +374,20 @@ const ReplayViewerStage: React.FC<ReplayViewerStageProps> = ({
     if (!viewer || viewer.isDisposed() || !loadInput) return;
     void executeLoad(viewer, loadInput);
   }, [loadInput]);
+
+  // Apply deep-link seek requests immediately when the stage already has a replay loaded.
+  useEffect(() => {
+    if (!seekRequest || seekRequest.seq === lastAppliedSeekSeqRef.current) return;
+    const viewer = viewerRef.current;
+    if (!viewer || viewer.isDisposed() || lastLoadedIdRef.current === -1 || hostLoadingRef.current) {
+      return;
+    }
+    lastAppliedSeekSeqRef.current = seekRequest.seq;
+    seekViewerToTime(viewer, seekRequest.seconds);
+    if (seekRequest.label) {
+      callbacksRef.current.onNotice?.(`JUMPED TO ${seekRequest.label}`);
+    }
+  }, [seekRequest]);
 
   // Sync host toolbar controls to live viewer using value-comparison refs (zero double calls).
   useEffect(() => {

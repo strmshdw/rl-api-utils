@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CurrentMatchResponse } from '../../types/api';
 import { Modal } from '../common/Modal';
+import { FivesCountBadges } from '../common/FivesBadges';
 import { PlatformBadge } from '../common/PlatformBadge';
 import { PlayerDossierView } from './PlayerDossierView';
 import { usePlayerDossierData } from './usePlayerDossierData';
@@ -114,6 +115,11 @@ export const PlayerProfileDialog: React.FC<PlayerProfileDialogProps> = ({
           {b.label}
         </span>
       ))}
+      <FivesCountBadges
+        lowFives={dossier.profile?.total_low_fives}
+        highFives={dossier.profile?.total_high_fives}
+        compact
+      />
     </>
   );
 
