@@ -3,7 +3,7 @@ module github.com/dank/rl-api-utils
 go 1.27.1
 
 require (
-	github.com/dank/rlapi v0.1.31
+	github.com/dank/rlapi v0.1.32
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/tetratelabs/wazero v1.12.0

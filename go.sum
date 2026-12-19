@@ -1,5 +1,5 @@
-github.com/dank/rlapi v0.1.31 h1:YOL4aOr5iqCLhs7/YejKT/n8caN8eWXuzBysAqlM5yQ=
-github.com/dank/rlapi v0.1.31/go.mod h1:Ni9EDtQdYIjBGYola2qbdDDqTl9+x5zI5eC3p0P+04w=
+github.com/dank/rlapi v0.1.32 h1:Xd44jaguV2N1NXaW9UYFgAoIWH1v0CAjs2IPNRwuKBk=
+github.com/dank/rlapi v0.1.32/go.mod h1:Ni9EDtQdYIjBGYola2qbdDDqTl9+x5zI5eC3p0P+04w=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/google/pprof v0.0.0-20261016150608-1facf8f91b50 h1:PlNWJRxu5APSV0pWqfIsZ0qt9OOGHSWfZQ4zvx+WgWs=
